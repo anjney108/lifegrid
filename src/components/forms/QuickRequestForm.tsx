@@ -1,0 +1,302 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Phone,
+  User,
+} from "lucide-react";
+import type { PublicHospitalDTO } from "@/lib/hospitalQueries";
+
+interface QuickRequestFormProps {
+  bedTypes: Array<{ id: number; slug: string; name: string }>;
+  hospitals: PublicHospitalDTO[];
+}
+
+export function QuickRequestForm({
+  bedTypes,
+  hospitals,
+}: QuickRequestFormProps) {
+  const router = useRouter();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [patientName, setPatientName] = useState("");
+  const [patientPhone, setPatientPhone] = useState("");
+  const [bedTypeId, setBedTypeId] = useState<string>(
+    bedTypes[0] ? String(bedTypes[0].id) : ""
+  );
+  const [hospitalId, setHospitalId] = useState<string>(hospitals[0]?.id ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const selectedBed = bedTypes.find((b) => String(b.id) === bedTypeId);
+  const selectedHospital = hospitals.find((h) => h.id === hospitalId);
+
+  function goToStep2() {
+    if (patientName.trim().length < 2) {
+      setError("Please enter the patient's full name.");
+      return;
+    }
+    if (!/^[+]?[\d\s()-]{7,20}$/.test(patientPhone.trim())) {
+      setError("Please enter a valid contact phone number.");
+      return;
+    }
+    setError(null);
+    setStep(2);
+  }
+
+  function goToStep3() {
+    if (!bedTypeId || !hospitalId) {
+      setError("Please choose both a bed type and a hospital.");
+      return;
+    }
+    setError(null);
+    setStep(3);
+  }
+
+  function handleConfirm() {
+    if (!selectedHospital) {
+      router.push("/hospitals");
+      return;
+    }
+    const qs = new URLSearchParams({
+      bedTypeId,
+      patientName: patientName.trim(),
+      patientPhone: patientPhone.trim(),
+    });
+    router.push(`/hospitals/${selectedHospital.id}?${qs.toString()}#request-bed`);
+  }
+
+  return (
+    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm sm:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+        <div>
+          <span className="inline-block rounded-full bg-[#F0FDFA] px-3 py-1 text-xs font-semibold text-[#0F766E]">
+            3-Step Quick Bed Request
+          </span>
+          <h2 className="mt-2 text-xl font-bold text-[#0F172A]">
+            Reserve a Verified Hospital Bed
+          </h2>
+        </div>
+
+        <Link
+          href="/emergency"
+          className="inline-flex items-center gap-2 rounded-xl bg-red-50 px-4 py-2 text-sm font-semibold text-[#DC2626] ring-1 ring-red-200 transition hover:bg-red-100"
+        >
+          <AlertCircle className="h-4 w-4" />
+          Need an emergency bed? Click here
+        </Link>
+      </div>
+
+      {/* Stepper */}
+      <div className="mt-5 grid grid-cols-3 gap-2 text-xs font-semibold">
+        {[
+          { n: 1, label: "1. Contact" },
+          { n: 2, label: "2. Bed & Hospital" },
+          { n: 3, label: "3. Confirm" },
+        ].map((item) => (
+          <div
+            key={item.n}
+            className={`rounded-xl px-3 py-2 text-center transition ${
+              step === item.n
+                ? "bg-[#0F766E] text-white"
+                : step > item.n
+                  ? "bg-[#F0FDFA] text-[#0F766E]"
+                  : "bg-slate-100 text-[#64748B]"
+            }`}
+          >
+            {item.label}
+          </div>
+        ))}
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#DC2626]"
+        >
+          {error}
+        </div>
+      ) : null}
+
+      {step === 1 ? (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="quick-name"
+              className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            >
+              Patient Name
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <input
+                id="quick-name"
+                type="text"
+                value={patientName}
+                onChange={(e) => setPatientName(e.target.value)}
+                placeholder="Enter patient name"
+                className="w-full rounded-xl border border-[#E2E8F0] py-2.5 pl-10 pr-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="quick-phone"
+              className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            >
+              Contact Phone
+            </label>
+            <div className="relative">
+              <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <input
+                id="quick-phone"
+                type="tel"
+                value={patientPhone}
+                onChange={(e) => setPatientPhone(e.target.value)}
+                placeholder="+91 98765 43210"
+                className="w-full rounded-xl border border-[#E2E8F0] py-2.5 pl-10 pr-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="sm:col-span-2 flex justify-end">
+            <button
+              type="button"
+              onClick={goToStep2}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#115E59]"
+            >
+              Next: Choose Bed & Hospital
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === 2 ? (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="quick-bed-type"
+              className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            >
+              Bed Type Needed
+            </label>
+            <select
+              id="quick-bed-type"
+              value={bedTypeId}
+              onChange={(e) => setBedTypeId(e.target.value)}
+              className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            >
+              {bedTypes.map((bt) => (
+                <option key={bt.id} value={bt.id}>
+                  {bt.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="quick-hospital"
+              className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            >
+              Select Hospital
+            </label>
+            <select
+              id="quick-hospital"
+              value={hospitalId}
+              onChange={(e) => setHospitalId(e.target.value)}
+              className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            >
+              {hospitals.length === 0 ? (
+                <option value="">No verified hospitals available</option>
+              ) : (
+                hospitals.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} ({h.city} • {h.totalAvailableCount} open)
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-sm font-medium text-[#0F172A] hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </button>
+            <button
+              type="button"
+              onClick={goToStep3}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#115E59]"
+            >
+              Review Details
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === 3 ? (
+        <div className="mt-6 space-y-4">
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F0FDFA] p-4 text-sm">
+            <div className="flex items-center gap-2 font-semibold text-[#0F766E]">
+              <CheckCircle2 className="h-4 w-4" />
+              Ready to continue with your bed request
+            </div>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[#64748B]">Patient</dt>
+                <dd className="font-semibold text-[#0F172A]">
+                  {patientName} ({patientPhone})
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#64748B]">Bed Type</dt>
+                <dd className="font-semibold text-[#0F172A]">
+                  {selectedBed?.name ?? "Selected bed"}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[#64748B]">Hospital</dt>
+                <dd className="font-semibold text-[#0F172A]">
+                  {selectedHospital
+                    ? `${selectedHospital.name} — ${selectedHospital.address}, ${selectedHospital.city}`
+                    : "Browse hospitals"}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-sm font-medium text-[#0F172A] hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirm}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#115E59]"
+            >
+              Continue to Hospital Booking
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

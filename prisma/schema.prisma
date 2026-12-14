@@ -1,0 +1,248 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model BedType {
+  id            Int            @id @default(autoincrement())
+  slug          String         @unique @db.VarChar(40)
+  name          String         @unique @db.VarChar(60)
+  description   String?
+  displayOrder  Int            @default(0) @map("display_order") @db.SmallInt
+  bedUpdateLogs BedUpdateLog[]
+  bookings      Booking[]
+  hospitalBeds  HospitalBed[]
+
+  @@map("bed_types")
+}
+
+model BedUpdateLog {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hospitalBedId     String      @map("hospital_bed_id") @db.Uuid
+  hospitalId        String      @map("hospital_id") @db.Uuid
+  bedTypeId         Int         @map("bed_type_id")
+  previousTotal     Int         @map("previous_total")
+  newTotal          Int         @map("new_total")
+  previousAvailable Int         @map("previous_available")
+  newAvailable      Int         @map("new_available")
+  updatedBy         String?     @map("updated_by") @db.Uuid
+  changedAt         DateTime    @default(now()) @map("changed_at") @db.Timestamptz(6)
+  bedType           BedType     @relation(fields: [bedTypeId], references: [id], onUpdate: NoAction)
+  hospitalBed       HospitalBed @relation(fields: [hospitalBedId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  hospital          Hospital    @relation(fields: [hospitalId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updatedByUser     User?       @relation(fields: [updatedBy], references: [id], onUpdate: NoAction)
+
+  @@index([hospitalId, changedAt(sort: Desc)], map: "idx_bed_update_logs_hospital")
+  @@map("bed_update_logs")
+}
+
+model Booking {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patientId       String?        @map("patient_id") @db.Uuid
+  hospitalId      String         @map("hospital_id") @db.Uuid
+  bedTypeId       Int            @map("bed_type_id")
+  patientName     String         @map("patient_name") @db.VarChar(120)
+  patientPhone    String         @map("patient_phone") @db.VarChar(20)
+  notes           String?
+  isEmergency     Boolean        @default(false) @map("is_emergency")
+  patientLat      Decimal?       @map("patient_lat") @db.Decimal(9, 6)
+  patientLng      Decimal?       @map("patient_lng") @db.Decimal(9, 6)
+  status          BookingStatus  @default(pending)
+  rejectionReason String?        @map("rejection_reason")
+  bedDeducted     Boolean        @default(false) @map("bed_deducted")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  bedType         BedType        @relation(fields: [bedTypeId], references: [id], onUpdate: NoAction)
+  hospital        Hospital       @relation(fields: [hospitalId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  patient         User?          @relation(fields: [patientId], references: [id], onUpdate: NoAction)
+  notifications   Notification[]
+  payment         Payment?
+  reviews         Review[]
+
+  @@index([hospitalId, status, createdAt(sort: Desc)], map: "idx_bookings_hospital")
+  @@index([patientId, createdAt(sort: Desc)], map: "idx_bookings_patient")
+  @@map("bookings")
+}
+
+model ContactMessage {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String   @db.VarChar(120)
+  email      String   @db.VarChar(255)
+  phone      String?  @db.VarChar(20)
+  subject    String?  @db.VarChar(200)
+  message    String
+  isResolved Boolean  @default(false) @map("is_resolved")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("contact_messages")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model HospitalBed {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hospitalId    String         @map("hospital_id") @db.Uuid
+  bedTypeId     Int            @map("bed_type_id")
+  totalBeds     Int            @default(0) @map("total_beds")
+  availableBeds Int            @default(0) @map("available_beds")
+  updatedBy     String?        @map("updated_by") @db.Uuid
+  updatedAt     DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  bedUpdateLogs BedUpdateLog[]
+  bedType       BedType        @relation(fields: [bedTypeId], references: [id], onUpdate: NoAction)
+  hospital      Hospital       @relation(fields: [hospitalId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updatedByUser User?          @relation(fields: [updatedBy], references: [id], onUpdate: NoAction)
+
+  @@unique([hospitalId, bedTypeId])
+  @@index([hospitalId, bedTypeId], map: "idx_hospital_beds_hospital")
+  @@map("hospital_beds")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+/// This model contains an expression index which requires additional setup for migrations.
+model Hospital {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String?        @unique @map("user_id") @db.Uuid
+  name               String         @db.VarChar(200)
+  type               HospitalType
+  registrationNumber String?        @map("registration_number") @db.VarChar(100)
+  email              String?        @db.VarChar(255)
+  phone              String         @db.VarChar(20)
+  address            String
+  city               String         @db.VarChar(100)
+  state              String         @default("Madhya Pradesh") @db.VarChar(100)
+  pincode            String?        @db.VarChar(12)
+  latitude           Decimal        @db.Decimal(9, 6)
+  longitude          Decimal        @db.Decimal(9, 6)
+  bookingFee         Int            @default(0) @map("booking_fee")
+  rating             Decimal        @default(0.00) @db.Decimal(3, 2)
+  totalReviews       Int            @default(0) @map("total_reviews")
+  imageUrl           String?        @map("image_url")
+  description        String?
+  isVerified         Boolean        @default(false) @map("is_verified")
+  isActive           Boolean        @default(true) @map("is_active")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  bedUpdateLogs      BedUpdateLog[]
+  bookings           Booking[]
+  hospitalBeds       HospitalBed[]
+  operator           User?          @relation(fields: [userId], references: [id], onUpdate: NoAction)
+  payments           Payment[]
+  reviews            Review[]
+
+  @@map("hospitals")
+}
+
+model Notification {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  bookingId String?  @map("booking_id") @db.Uuid
+  title     String   @db.VarChar(160)
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  booking   Booking? @relation(fields: [bookingId], references: [id], onUpdate: NoAction)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, isRead, createdAt(sort: Desc)], map: "idx_notifications_user_unread")
+  @@map("notifications")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model Payment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId         String        @unique @map("booking_id") @db.Uuid
+  patientId         String?       @map("patient_id") @db.Uuid
+  hospitalId        String        @map("hospital_id") @db.Uuid
+  razorpayOrderId   String        @unique @map("razorpay_order_id") @db.VarChar(100)
+  razorpayPaymentId String?       @unique @map("razorpay_payment_id") @db.VarChar(100)
+  razorpaySignature String?       @map("razorpay_signature")
+  amountPaise       Int           @map("amount_paise")
+  currency          String        @default("INR") @db.VarChar(10)
+  status            PaymentStatus @default(created)
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  hospital          Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  patient           User?         @relation(fields: [patientId], references: [id], onUpdate: NoAction)
+
+  @@index([hospitalId, status], map: "idx_payments_hospital_status")
+  @@map("payments")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model Review {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  hospitalId String   @map("hospital_id") @db.Uuid
+  bookingId  String?  @map("booking_id") @db.Uuid
+  rating     Int      @db.SmallInt
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  booking    Booking? @relation(fields: [bookingId], references: [id], onUpdate: NoAction)
+  hospital   Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, hospitalId])
+  @@index([hospitalId, createdAt(sort: Desc)], map: "idx_reviews_hospital")
+  @@map("reviews")
+}
+
+model User {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String         @db.VarChar(120)
+  email         String         @unique @db.VarChar(255)
+  phone         String?        @db.VarChar(20)
+  passwordHash  String         @map("password_hash")
+  role          UserRole       @default(patient)
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  bedUpdateLogs BedUpdateLog[]
+  bookings      Booking[]
+  hospitalBeds  HospitalBed[]
+  hospital      Hospital?
+  notifications Notification[]
+  payments      Payment[]
+  reviews       Review[]
+
+  @@map("users")
+}
+
+enum BookingStatus {
+  pending
+  accepted
+  rejected
+  cancelled
+  completed
+
+  @@map("booking_status")
+}
+
+enum HospitalType {
+  government
+  private
+
+  @@map("hospital_type")
+}
+
+enum PaymentStatus {
+  created
+  paid
+  failed
+  refunded
+
+  @@map("payment_status")
+}
+
+enum UserRole {
+  patient
+  hospital
+  admin
+
+  @@map("user_role")
+}
