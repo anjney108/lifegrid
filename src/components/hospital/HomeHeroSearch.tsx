@@ -47,12 +47,12 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
     <div className="w-full max-w-4xl">
       <form
         onSubmit={handleSearch}
-        className="rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-md"
+        className="rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-md dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="grid gap-2 md:grid-cols-[1.2fr_auto_1fr_auto]">
           {/* City input / select */}
           <div className="relative flex items-center">
-            <MapPin className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#0F766E]" />
+            <MapPin className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#7C3AED] dark:text-purple-400" />
             <input
               type="text"
               list="lifegrid-cities"
@@ -63,7 +63,7 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
               }}
               placeholder="Enter city (e.g. Gwalior)"
               aria-label="City"
-              className="w-full rounded-xl border border-transparent bg-slate-50 py-3 pl-10 pr-3 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-transparent bg-slate-50 py-3 pl-10 pr-3 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#7C3AED] focus:bg-white focus:outline-none dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:bg-slate-900"
             />
             <datalist id="lifegrid-cities">
               {cities.map((c) => (
@@ -79,14 +79,14 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
             disabled={geoLoading}
             className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-3 text-sm font-medium transition ${
               coords
-                ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
-                : "border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50"
+                ? "border-purple-300 bg-[#F5F3FF] text-[#7C3AED] dark:border-purple-700 dark:bg-purple-950/60 dark:text-purple-300"
+                : "border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             }`}
           >
             {geoLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#7C3AED] dark:text-purple-400" />
             ) : (
-              <LocateFixed className="h-4 w-4 text-[#0F766E]" />
+              <LocateFixed className="h-4 w-4 text-[#7C3AED] dark:text-purple-400" />
             )}
             <span>{coords ? "Location Set" : "Use my location"}</span>
           </button>
@@ -97,7 +97,7 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
               value={bedType}
               onChange={(e) => setBedType(e.target.value)}
               aria-label="Bed type"
-              className="h-full w-full rounded-xl border border-transparent bg-slate-50 px-3.5 py-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+              className="h-full w-full rounded-xl border border-transparent bg-slate-50 px-3.5 py-3 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:bg-white focus:outline-none dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             >
               <option value="">All Bed Types</option>
               {bedTypes.map((bt) => (
@@ -111,7 +111,7 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
           {/* Search submit */}
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#115E59]"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#6D28D9]"
           >
             <Search className="h-4 w-4" />
             Search
@@ -120,7 +120,7 @@ export function HomeHeroSearch({ cities, bedTypes }: HomeHeroSearchProps) {
       </form>
 
       {geoError ? (
-        <p className="mt-2 text-xs text-[#DC2626]">{geoError}</p>
+        <p className="mt-2 text-xs text-[#E04F5F]">{geoError}</p>
       ) : null}
     </div>
   );

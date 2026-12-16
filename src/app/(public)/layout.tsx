@@ -11,7 +11,7 @@ export default async function PublicLayout({
   const user = await getSessionUser();
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex min-h-screen flex-col bg-white dark:bg-[#0B0F19]">
       <Navbar
         user={
           user
@@ -20,6 +20,7 @@ export default async function PublicLayout({
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                avatarUrl: user.avatarUrl,
               }
             : null
         }

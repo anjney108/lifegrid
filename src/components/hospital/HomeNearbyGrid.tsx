@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, LocateFixed } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, LocateFixed } from "lucide-react";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { useLiveBeds } from "@/hooks/useLiveBeds";
 import type { PublicHospitalDTO } from "@/lib/hospitalQueries";
@@ -17,10 +17,11 @@ export function HomeNearbyGrid({
   const [hospitals, setHospitals] =
     useState<PublicHospitalDTO[]>(initialHospitals);
   const { coords, loading: geoLoading, requestLocation } = useGeolocation();
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const fetchHospitals = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ limit: "6" });
+      const params = new URLSearchParams({ limit: "8" });
       if (coords) {
         params.set("lat", String(coords.lat));
         params.set("lng", String(coords.lng));
@@ -77,7 +78,7 @@ export function HomeNearbyGrid({
       lat: String(loc.lat),
       lng: String(loc.lng),
       sort: "distance",
-      limit: "6",
+      limit: "8",
     });
     const res = await fetch(`/api/hospitals?${params.toString()}`, {
       cache: "no-store",
@@ -88,35 +89,63 @@ export function HomeNearbyGrid({
     }
   }
 
+  function slideBy(direction: -1 | 1) {
+    const el = trackRef.current;
+    if (!el) return;
+    const step = Math.max(300, Math.floor(el.clientWidth * 0.85));
+    el.scrollBy({ left: direction * step, behavior: "smooth" });
+  }
+
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl font-bold text-[#0F172A]">
+            <h2 className="text-2xl font-bold text-[#0F172A] dark:text-slate-100">
               Hospitals Near You
             </h2>
             <LiveDot connected={connected} />
           </div>
-          <p className="mt-1 text-sm text-[#64748B]">
+          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
             Verified government and private facilities with real-time bed counts
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleSortNearMe}
             disabled={geoLoading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           >
-            <LocateFixed className="h-3.5 w-3.5 text-[#0F766E]" />
+            <LocateFixed className="h-3.5 w-3.5 text-[#7C3AED] dark:text-purple-400" />
             {geoLoading ? "Locating..." : coords ? "Sorted by Distance" : "Sort by My Location"}
           </button>
 
+          {hospitals.length > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => slideBy(-1)}
+                aria-label="Previous hospitals"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => slideBy(1)}
+                aria-label="Next hospitals"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
+
           <Link
             href="/hospitals"
-            className="inline-flex items-center gap-1 text-sm font-semibold text-[#0F766E] hover:text-[#115E59]"
+            className="inline-flex items-center gap-1 text-sm font-semibold text-[#7C3AED] hover:text-[#6D28D9] dark:text-purple-400 dark:hover:text-purple-300"
           >
             View all hospitals
             <ArrowRight className="h-4 w-4" />
@@ -125,24 +154,31 @@ export function HomeNearbyGrid({
       </div>
 
       {hospitals.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-slate-50 p-10 text-center">
-          <p className="text-base font-semibold text-[#0F172A]">
+        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-slate-50 p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-base font-semibold text-[#0F172A] dark:text-slate-100">
             No verified hospitals found yet
           </p>
-          <p className="mt-1 text-sm text-[#64748B]">
+          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
             Once hospitals are onboarded and verified, their live bed counts
             will appear here.
           </p>
         </div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          ref={trackRef}
+          className="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {hospitals.map((hospital) => (
-            <HospitalCard
+            <div
               key={hospital.id}
-              hospital={hospital}
-              variant="grid"
-              liveConnected={connected}
-            />
+              className="w-[85%] shrink-0 snap-start sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.834rem)]"
+            >
+              <HospitalCard
+                hospital={hospital}
+                variant="grid"
+                liveConnected={connected}
+              />
+            </div>
           ))}
         </div>
       )}

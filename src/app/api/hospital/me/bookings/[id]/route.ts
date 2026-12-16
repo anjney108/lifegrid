@@ -1,6 +1,13 @@
+import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
+import {
+  computeArriveBy,
+  estimateEtaMinutes,
+  getPlatformThresholds,
+} from "@/lib/eta";
+import { toNumber } from "@/lib/geo";
 import { requireHospitalSession } from "@/lib/hospitalScope";
 import { prisma } from "@/lib/prisma";
 import { publishBedUpdate, publishBookingUpdate } from "@/lib/realtime";
@@ -14,6 +21,13 @@ class BookingTransactionError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function generateAdmissionCode(): string {
+  const year = new Date().getFullYear();
+  const suffix = crypto.randomBytes(2).toString("hex").toUpperCase();
+  const digits = crypto.randomInt(10, 99);
+  return `LG-${year}-${suffix}${digits}`;
 }
 
 export async function PATCH(
@@ -39,8 +53,59 @@ export async function PATCH(
       return jsonError(formatZodError(parsed.error), 400);
     }
 
-    const { action, rejectionReason } = parsed.data;
+    const { action, rejectionReason, admissionCode: submittedCode } = parsed.data;
     const { hospital, user } = scope;
+
+    // Preload hospital coords + thresholds when accepting so OSRM fetch stays outside DB transaction.
+    let precomputedEta: {
+      etaMinutes: number;
+      arriveBy: Date;
+      admissionCode: string;
+    } | null = null;
+
+    if (action === "accept") {
+      const [bookingLoc, hospitalLoc, thresholds] = await Promise.all([
+        prisma.booking.findFirst({
+          where: { id, hospitalId: hospital.id },
+          select: { patientLat: true, patientLng: true, eta_minutes: true },
+        }),
+        prisma.hospital.findUnique({
+          where: { id: hospital.id },
+          select: { latitude: true, longitude: true },
+        }),
+        getPlatformThresholds(),
+      ]);
+
+      const etaMinutes =
+        bookingLoc?.eta_minutes ??
+        (hospitalLoc
+          ? await estimateEtaMinutes({
+              fromLat:
+                bookingLoc?.patientLat !== null &&
+                bookingLoc?.patientLat !== undefined
+                  ? toNumber(bookingLoc.patientLat)
+                  : null,
+              fromLng:
+                bookingLoc?.patientLng !== null &&
+                bookingLoc?.patientLng !== undefined
+                  ? toNumber(bookingLoc.patientLng)
+                  : null,
+              toLat: toNumber(hospitalLoc.latitude),
+              toLng: toNumber(hospitalLoc.longitude),
+              defaultSpeedKmph: thresholds.defaultSpeedKmph,
+            })
+          : 25);
+
+      precomputedEta = {
+        etaMinutes,
+        arriveBy: computeArriveBy(
+          new Date(),
+          etaMinutes,
+          thresholds.arrivalGraceMinutes
+        ),
+        admissionCode: generateAdmissionCode(),
+      };
+    }
 
     const txResult = await prisma.$transaction(async (tx) => {
       const booking = await tx.booking.findFirst({
@@ -55,6 +120,8 @@ export async function PATCH(
           isEmergency: true,
           status: true,
           bedDeducted: true,
+          admission_code: true,
+          arrived_at: true,
           bedType: {
             select: { name: true },
           },
@@ -79,11 +146,17 @@ export async function PATCH(
         );
       }
 
-      let nextStatus: "accepted" | "rejected" | "completed";
+      let nextStatus:
+        | "accepted"
+        | "rejected"
+        | "completed"
+        | "arrived"
+        | "admitted";
       let nextBedDeducted = booking.bedDeducted;
       let bedsChanged = false;
       let notifTitle = "";
       let notifMessage = "";
+      let extraData: Record<string, unknown> = {};
 
       if (action === "accept") {
         if (booking.status !== "pending") {
@@ -112,20 +185,78 @@ export async function PATCH(
           );
         }
 
+        const bedConfig = await tx.hospitalBed.findUnique({
+          where: {
+            hospitalId_bedTypeId: {
+              hospitalId: hospital.id,
+              bedTypeId: booking.bedTypeId,
+            },
+          },
+          select: { commission_percent: true },
+        });
+
+        const code = booking.admission_code ?? precomputedEta!.admissionCode;
         nextStatus = "accepted";
         nextBedDeducted = true;
         bedsChanged = true;
+        extraData = {
+          admission_code: code,
+          eta_minutes: precomputedEta!.etaMinutes,
+          arrive_by: precomputedEta!.arriveBy,
+          commission_percent_applied: bedConfig?.commission_percent ?? 0,
+        };
         notifTitle = "Bed Request Accepted";
-        notifMessage = `${hospital.name} accepted your ${booking.bedType.name} bed request.`;
+        notifMessage = `${hospital.name} accepted your ${booking.bedType.name} bed request. Admission Code: ${code}.`;
+      } else if (action === "arrive") {
+        if (booking.status !== "accepted") {
+          throw new BookingTransactionError(
+            "Only accepted bookings can be marked arrived",
+            409
+          );
+        }
+        nextStatus = "arrived";
+        extraData = { arrived_at: new Date() };
+        notifTitle = "Arrival Recorded";
+        notifMessage = `Your arrival at ${hospital.name} has been confirmed.`;
+      } else if (action === "admit") {
+        if (booking.status !== "accepted" && booking.status !== "arrived") {
+          throw new BookingTransactionError(
+            "Only accepted or arrived bookings can start treatment",
+            409
+          );
+        }
+        if (
+          !submittedCode ||
+          !submittedCode.trim() ||
+          !booking.admission_code ||
+          submittedCode.trim().toUpperCase() !==
+            booking.admission_code.toUpperCase()
+        ) {
+          throw new BookingTransactionError(
+            "Valid admission code (LG-YYYY-XXXX) is required and must match this booking",
+            400
+          );
+        }
+        const now = new Date();
+        nextStatus = "admitted";
+        extraData = {
+          arrived_at: booking.arrived_at ?? now,
+          admitted_at: now,
+        };
+        notifTitle = "Admission Started";
+        notifMessage = `${hospital.name} verified your ID and started treatment (${booking.bedType.name}).`;
       } else if (action === "reject") {
-        if (booking.status !== "pending" && booking.status !== "accepted") {
+        if (
+          booking.status !== "pending" &&
+          booking.status !== "accepted" &&
+          booking.status !== "arrived"
+        ) {
           throw new BookingTransactionError(
             `Cannot reject a booking that is ${booking.status}`,
             409
           );
         }
 
-        // Restore bed only if it had been previously decremented on accept.
         if (booking.bedDeducted) {
           const currentBed = await tx.hospitalBed.findUnique({
             where: {
@@ -156,20 +287,27 @@ export async function PATCH(
 
         nextStatus = "rejected";
         nextBedDeducted = false;
+        extraData = {
+          rejectionReason: rejectionReason || null,
+        };
         notifTitle = "Bed Request Rejected";
         notifMessage = rejectionReason
           ? `${hospital.name} could not fulfill your ${booking.bedType.name} bed request: ${rejectionReason}`
           : `${hospital.name} could not fulfill your ${booking.bedType.name} bed request.`;
       } else {
-        // complete: keeps available_beds unchanged
-        if (booking.status !== "accepted") {
+        if (
+          booking.status !== "accepted" &&
+          booking.status !== "arrived" &&
+          booking.status !== "admitted"
+        ) {
           throw new BookingTransactionError(
-            "Only accepted bookings can be marked completed",
+            "Only active admitted/accepted bookings can be marked completed",
             409
           );
         }
 
         nextStatus = "completed";
+        extraData = { discharged_at: new Date() };
         notifTitle = "Admission Completed";
         notifMessage = `Your ${booking.bedType.name} bed booking at ${hospital.name} has been marked completed.`;
       }
@@ -179,8 +317,7 @@ export async function PATCH(
         data: {
           status: nextStatus,
           bedDeducted: nextBedDeducted,
-          rejectionReason:
-            action === "reject" ? rejectionReason || null : undefined,
+          ...extraData,
         },
         select: {
           id: true,
@@ -188,6 +325,9 @@ export async function PATCH(
           status: true,
           isEmergency: true,
           bedDeducted: true,
+          admission_code: true,
+          eta_minutes: true,
+          arrive_by: true,
           rejectionReason: true,
           updatedAt: true,
         },
@@ -253,6 +393,15 @@ export async function PATCH(
           id: txResult.updatedBooking.id,
           status: txResult.updatedBooking.status,
           bedDeducted: txResult.updatedBooking.bedDeducted,
+          admissionCode:
+            txResult.updatedBooking.status === "admitted" ||
+            txResult.updatedBooking.status === "completed"
+              ? txResult.updatedBooking.admission_code
+              : null,
+          etaMinutes: txResult.updatedBooking.eta_minutes,
+          arriveBy: txResult.updatedBooking.arrive_by
+            ? txResult.updatedBooking.arrive_by.toISOString()
+            : null,
           rejectionReason: txResult.updatedBooking.rejectionReason,
           updatedAt: updatedAtIso,
         },

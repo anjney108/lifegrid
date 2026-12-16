@@ -24,10 +24,20 @@ export interface LiveBookingUpdateEvent {
   updatedAt: string;
 }
 
+export interface LivePatientLocationEvent {
+  bookingId: string;
+  hospitalId: string;
+  lastLat: number;
+  lastLng: number;
+  lastLocationAt: string;
+  remainingEtaMinutes: number;
+}
+
 interface UseLiveBedsOptions {
   channelName: "beds" | `hospital-${string}` | `private-user-${string}`;
   onBedUpdate?: (event: LiveBedUpdateEvent) => void;
   onBookingUpdate?: (event: LiveBookingUpdateEvent) => void;
+  onPatientLocation?: (event: LivePatientLocationEvent) => void;
   onPoll: () => void | Promise<void>;
   pollIntervalMs?: number;
   enabled?: boolean;
@@ -37,6 +47,7 @@ export function useLiveBeds({
   channelName,
   onBedUpdate,
   onBookingUpdate,
+  onPatientLocation,
   onPoll,
   pollIntervalMs = 5000,
   enabled = true,
@@ -45,6 +56,7 @@ export function useLiveBeds({
 
   const onBedUpdateRef = useRef(onBedUpdate);
   const onBookingUpdateRef = useRef(onBookingUpdate);
+  const onPatientLocationRef = useRef(onPatientLocation);
   const onPollRef = useRef(onPoll);
 
   useEffect(() => {
@@ -54,6 +66,10 @@ export function useLiveBeds({
   useEffect(() => {
     onBookingUpdateRef.current = onBookingUpdate;
   }, [onBookingUpdate]);
+
+  useEffect(() => {
+    onPatientLocationRef.current = onPatientLocation;
+  }, [onPatientLocation]);
 
   useEffect(() => {
     onPollRef.current = onPoll;
@@ -94,6 +110,9 @@ export function useLiveBeds({
       });
       channel.bind("booking-update", (payload: LiveBookingUpdateEvent) => {
         onBookingUpdateRef.current?.(payload);
+      });
+      channel.bind("patient-location", (payload: LivePatientLocationEvent) => {
+        onPatientLocationRef.current?.(payload);
       });
     }
 

@@ -1,12 +1,14 @@
 import type { NextRequest } from "next/server";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
+import { getPlatformThresholds } from "@/lib/eta";
+import { toNumber } from "@/lib/geo";
 import { requireHospitalSession } from "@/lib/hospitalScope";
 import { prisma } from "@/lib/prisma";
 import { publishBedUpdate } from "@/lib/realtime";
 import { updateBedsSchema } from "@/lib/validators";
 
 async function loadHospitalBedsPayload(hospitalId: string) {
-  const [bedTypes, rows, logs] = await Promise.all([
+  const [bedTypes, rows, logs, thresholds] = await Promise.all([
     prisma.bedType.findMany({
       orderBy: { displayOrder: "asc" },
       select: { id: true, slug: true, name: true, displayOrder: true },
@@ -17,6 +19,9 @@ async function loadHospitalBedsPayload(hospitalId: string) {
         bedTypeId: true,
         totalBeds: true,
         availableBeds: true,
+        booking_fee: true,
+        daily_charge: true,
+        commission_percent: true,
         updatedAt: true,
       },
     }),
@@ -34,6 +39,7 @@ async function loadHospitalBedsPayload(hospitalId: string) {
         bedType: { select: { name: true } },
       },
     }),
+    getPlatformThresholds(),
   ]);
 
   const byType = new Map(rows.map((r) => [r.bedTypeId, r]));
@@ -47,6 +53,12 @@ async function loadHospitalBedsPayload(hospitalId: string) {
       displayOrder: bt.displayOrder,
       totalBeds: match?.totalBeds ?? 0,
       availableBeds: match?.availableBeds ?? 0,
+      bookingFee: match ? toNumber(match.booking_fee, 0) : 0,
+      dailyCharge:
+        match && match.daily_charge !== null
+          ? toNumber(match.daily_charge, 0)
+          : null,
+      commissionPercent: match ? toNumber(match.commission_percent, 0) : 0,
       updatedAt: match ? match.updatedAt.toISOString() : null,
     };
   });
@@ -61,7 +73,7 @@ async function loadHospitalBedsPayload(hospitalId: string) {
     changedAt: l.changedAt.toISOString(),
   }));
 
-  return { beds, recentLogs };
+  return { beds, recentLogs, maxBookingFee: thresholds.maxBookingFee };
 }
 
 export async function GET() {
@@ -101,6 +113,8 @@ export async function PUT(req: NextRequest) {
       return jsonError(formatZodError(parsed.error), 400);
     }
 
+    const isPrivate = scope.hospital.type === "private";
+
     const bedTypeIds = parsed.data.beds.map((b) => b.bedTypeId);
     const validTypes = await prisma.bedType.findMany({
       where: { id: { in: bedTypeIds } },
@@ -114,8 +128,13 @@ export async function PUT(req: NextRequest) {
     }
 
     await prisma.$transaction(
-      parsed.data.beds.map((item) =>
-        prisma.hospitalBed.upsert({
+      parsed.data.beds.map((item) => {
+        const feeUpdate =
+          isPrivate && item.dailyCharge !== undefined
+            ? { daily_charge: item.dailyCharge }
+            : {};
+
+        return prisma.hospitalBed.upsert({
           where: {
             hospitalId_bedTypeId: {
               hospitalId: scope.hospital.id,
@@ -126,6 +145,7 @@ export async function PUT(req: NextRequest) {
             totalBeds: item.totalBeds,
             availableBeds: item.availableBeds,
             updatedBy: scope.user.id,
+            ...feeUpdate,
           },
           create: {
             hospitalId: scope.hospital.id,
@@ -133,9 +153,11 @@ export async function PUT(req: NextRequest) {
             totalBeds: item.totalBeds,
             availableBeds: item.availableBeds,
             updatedBy: scope.user.id,
+            booking_fee: 0,
+            daily_charge: isPrivate ? (item.dailyCharge ?? null) : null,
           },
-        })
-      )
+        });
+      })
     );
 
     const updatedAt = new Date().toISOString();

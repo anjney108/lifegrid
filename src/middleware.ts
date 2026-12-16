@@ -5,63 +5,49 @@ import {
   type UserRole,
 } from "@/lib/jwt";
 
-function getLoginPathForRoute(pathname: string): string {
-  if (pathname.startsWith("/hospital/dashboard")) {
-    return "/hospital/login";
+function getRequiredRoles(pathname: string): UserRole[] | null {
+  if (pathname.startsWith("/my-bookings") || pathname.startsWith("/profile")) {
+    return ["patient", "hospital", "admin"];
   }
-  return "/login";
-}
-
-function getRequiredRole(pathname: string): UserRole | null {
-  if (pathname.startsWith("/my-bookings")) return "patient";
-  if (pathname.startsWith("/hospital/dashboard")) return "hospital";
-  if (pathname.startsWith("/admin")) return "admin";
+  if (pathname.startsWith("/hospital/dashboard")) return ["hospital"];
+  if (pathname.startsWith("/admin")) return ["admin"];
   return null;
-}
-
-function getDefaultHomeForRole(role: UserRole): string {
-  switch (role) {
-    case "patient":
-      return "/my-bookings";
-    case "hospital":
-      return "/hospital/dashboard";
-    case "admin":
-      return "/admin";
-  }
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const requiredRole = getRequiredRole(pathname);
-  if (!requiredRole) {
+  const requiredRoles = getRequiredRoles(pathname);
+  if (!requiredRoles) {
     return NextResponse.next();
   }
 
+  const loginUrl = new URL("/login", req.url);
+  loginUrl.searchParams.set("next", pathname);
+
   const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
   if (!token) {
-    const loginUrl = new URL(getLoginPathForRoute(pathname), req.url);
-    loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
   const payload = await verifyAuthToken(token);
   if (!payload) {
-    const loginUrl = new URL(getLoginPathForRoute(pathname), req.url);
-    loginUrl.searchParams.set("next", pathname);
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete(AUTH_COOKIE_NAME);
     return response;
   }
 
-  if (payload.role !== requiredRole) {
-    return NextResponse.redirect(
-      new URL(getDefaultHomeForRole(payload.role), req.url)
-    );
+  if (!requiredRoles.includes(payload.role)) {
+    return NextResponse.redirect(loginUrl);
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/my-bookings/:path*", "/hospital/dashboard/:path*", "/admin/:path*"],
+  matcher: [
+    "/my-bookings/:path*",
+    "/profile/:path*",
+    "/hospital/dashboard/:path*",
+    "/admin/:path*",
+  ],
 };

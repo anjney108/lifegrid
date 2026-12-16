@@ -1,27 +1,41 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   BedDouble,
   Check,
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileText,
   History,
   Loader2,
   Minus,
+  Navigation,
   Phone,
   Plus,
   Save,
   ShieldAlert,
+  ShieldCheck,
+  Upload,
   X,
 } from "lucide-react";
 import { LiveDot } from "@/components/hospital/LiveDot";
 import { LogoutButton } from "@/components/layout/LogoutButton";
 import { useLiveBeds } from "@/hooks/useLiveBeds";
+
+const PatientLiveMapModal = dynamic(
+  () =>
+    import("@/components/hospital/PatientLiveMapModal").then(
+      (mod) => mod.PatientLiveMapModal
+    ),
+  { ssr: false }
+);
 
 export interface DashboardBedRow {
   bedTypeId: number;
@@ -30,6 +44,9 @@ export interface DashboardBedRow {
   displayOrder: number;
   totalBeds: number;
   availableBeds: number;
+  bookingFee: number;
+  dailyCharge: number | null;
+  commissionPercent: number;
   updatedAt: string | null;
 }
 
@@ -47,11 +64,37 @@ export interface DashboardBooking {
   id: string;
   patientName: string;
   patientPhone: string;
+  patientArea: string | null;
   notes: string | null;
   isEmergency: boolean;
-  status: "pending" | "accepted" | "rejected" | "cancelled" | "completed";
+  status:
+    | "pending"
+    | "accepted"
+    | "rejected"
+    | "cancelled"
+    | "completed"
+    | "arrived"
+    | "admitted"
+    | "expired";
   rejectionReason: string | null;
   bedDeducted: boolean;
+  admissionCode: string | null;
+  etaMinutes: number | null;
+  arriveBy: string | null;
+  arrivedAt: string | null;
+  admittedAt: string | null;
+  dischargedAt: string | null;
+  finalBillAmount: number | null;
+  advanceAdjusted: number;
+  patientDue: number;
+  finalPaymentStatus: string;
+  commissionAmount: number;
+  stayAlertNotifiedAt: string | null;
+  stayExtensionReason: string | null;
+  lastLat: number | null;
+  lastLng: number | null;
+  lastLocationAt: string | null;
+  remainingEtaMinutes: number | null;
   bedType: {
     id: number;
     slug: string;
@@ -62,6 +105,13 @@ export interface DashboardBooking {
     amountPaise: number;
     paidAt: string | null;
   } | null;
+  documents: Array<{
+    id: string;
+    docType: string;
+    fileName: string;
+    fileUrl: string;
+    uploadedAt: string;
+  }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,11 +122,16 @@ interface HospitalDashboardClientProps {
     name: string;
     type: "government" | "private";
     city: string;
+    latitude: number;
+    longitude: number;
     bookingFee: number;
+    imageUrl: string | null;
     isVerified: boolean;
     isActive: boolean;
   };
   operatorEmail: string;
+  stayAlertHours: number;
+  maxBookingFee: number;
   initialBeds: DashboardBedRow[];
   initialLogs: DashboardBedLog[];
   initialBookings: DashboardBooking[];
@@ -87,19 +142,42 @@ function getStatusBadgeClass(status: DashboardBooking["status"]): string {
     case "pending":
       return "bg-amber-50 text-amber-700 ring-amber-200";
     case "accepted":
-      return "bg-[#F0FDFA] text-[#0F766E] ring-teal-200";
+    case "arrived":
+      return "bg-[#F5F3FF] dark:bg-purple-950/40 text-[#7C3AED] dark:text-purple-400 ring-purple-200";
+    case "admitted":
+      return "bg-sky-50 text-sky-700 ring-sky-200";
     case "completed":
-      return "bg-green-50 text-[#16A34A] ring-green-200";
+      return "bg-purple-50 text-[#7C3AED] dark:text-purple-400 ring-purple-200";
+    case "expired":
     case "rejected":
     case "cancelled":
     default:
-      return "bg-slate-100 text-[#64748B] ring-slate-200";
+      return "bg-slate-100 dark:bg-slate-800 text-[#64748B] dark:text-slate-400 ring-slate-200";
   }
+}
+
+function isBookingOverStayLimit(
+  booking: DashboardBooking,
+  stayAlertHours: number
+): boolean {
+  if (
+    booking.dischargedAt ||
+    booking.stayAlertNotifiedAt ||
+    booking.status !== "admitted"
+  ) {
+    return false;
+  }
+  const startIso = booking.admittedAt ?? booking.updatedAt;
+  const elapsedHours =
+    (Date.now() - new Date(startIso).getTime()) / (1000 * 60 * 60);
+  return elapsedHours > stayAlertHours;
 }
 
 export function HospitalDashboardClient({
   hospital,
   operatorEmail,
+  stayAlertHours,
+  maxBookingFee,
   initialBeds,
   initialLogs,
   initialBookings,
@@ -119,10 +197,35 @@ export function HospitalDashboardClient({
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [admitInputs, setAdmitInputs] = useState<Record<string, string>>({});
   const [bookingMessage, setBookingMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  // Discharge modal state
+  const [dischargeTarget, setDischargeTarget] =
+    useState<DashboardBooking | null>(null);
+  const [finalBillAmount, setFinalBillAmount] = useState("");
+  const [finalPaymentStatus, setFinalPaymentStatus] = useState<"paid" | "unpaid">(
+    "paid"
+  );
+  const [dischargeFile, setDischargeFile] = useState<File | null>(null);
+  const [discharging, setDischarging] = useState(false);
+
+  // Stay alert notify state
+  const [stayNotifyTarget, setStayNotifyTarget] =
+    useState<DashboardBooking | null>(null);
+  const [stayReason, setStayReason] = useState("");
+  const [notifyingAdmin, setNotifyingAdmin] = useState(false);
+
+  const [hospitalImageUrl, setHospitalImageUrl] = useState<string | null>(
+    hospital.imageUrl
+  );
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [trackingBookingId, setTrackingBookingId] = useState<string | null>(
+    null
+  );
 
   const refreshDashboard = useCallback(async () => {
     try {
@@ -175,6 +278,21 @@ export function HospitalDashboardClient({
     onBookingUpdate: () => {
       void refreshDashboard();
     },
+    onPatientLocation: (event) => {
+      setBookings((prev) =>
+        prev.map((row) =>
+          row.id === event.bookingId
+            ? {
+                ...row,
+                lastLat: event.lastLat,
+                lastLng: event.lastLng,
+                lastLocationAt: event.lastLocationAt,
+                remainingEtaMinutes: event.remainingEtaMinutes,
+              }
+            : row
+        )
+      );
+    },
     onPoll: refreshDashboard,
   });
 
@@ -204,6 +322,27 @@ export function HospitalDashboardClient({
     );
   }
 
+  function updateBedCharge(
+    bedTypeId: number,
+    field: "bookingFee" | "dailyCharge",
+    raw: string
+  ) {
+    setDirtyBeds(true);
+    setBedMessage(null);
+    setBeds((prev) =>
+      prev.map((row) => {
+        if (row.bedTypeId !== bedTypeId) return row;
+        if (field === "dailyCharge") {
+          if (raw.trim() === "") return { ...row, dailyCharge: null };
+          const num = Math.max(0, Math.min(500000, Number(raw) || 0));
+          return { ...row, dailyCharge: num };
+        }
+        const fee = Math.max(0, Math.min(maxBookingFee, Number(raw) || 0));
+        return { ...row, bookingFee: fee };
+      })
+    );
+  }
+
   async function handleSaveBeds() {
     setSavingBeds(true);
     setBedMessage(null);
@@ -216,6 +355,9 @@ export function HospitalDashboardClient({
             bedTypeId: b.bedTypeId,
             totalBeds: b.totalBeds,
             availableBeds: b.availableBeds,
+            ...(hospital.type === "private"
+              ? { dailyCharge: b.dailyCharge }
+              : {}),
           })),
         }),
       });
@@ -251,9 +393,16 @@ export function HospitalDashboardClient({
 
   async function handleBookingAction(
     bookingId: string,
-    action: "accept" | "reject" | "complete",
-    reason?: string
+    action: "accept" | "reject" | "complete" | "arrive" | "admit",
+    extra?: { rejectionReason?: string; admissionCode?: string }
   ) {
+    if (action === "admit" && !extra?.admissionCode?.trim()) {
+      setBookingMessage({
+        type: "error",
+        text: "Please enter the admission code (LG-YYYY-XXXX) before verifying.",
+      });
+      return;
+    }
     setBusyBookingId(bookingId);
     setBookingMessage(null);
     try {
@@ -262,10 +411,16 @@ export function HospitalDashboardClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
-          ...(reason ? { rejectionReason: reason } : {}),
+          ...(extra?.rejectionReason
+            ? { rejectionReason: extra.rejectionReason }
+            : {}),
+          ...(extra?.admissionCode ? { admissionCode: extra.admissionCode } : {}),
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        booking?: { admissionCode?: string | null };
+      };
       if (!res.ok) {
         setBookingMessage({
           type: "error",
@@ -280,10 +435,12 @@ export function HospitalDashboardClient({
         type: "success",
         text:
           action === "accept"
-            ? "Request accepted and 1 bed reserved."
-            : action === "reject"
-              ? "Request rejected."
-              : "Booking marked completed.",
+            ? "Request accepted. Patient received their admission code."
+            : action === "admit"
+              ? "ID verified and treatment started."
+              : action === "reject"
+                ? "Request rejected."
+                : "Booking updated.",
       });
       await refreshDashboard();
     } catch {
@@ -296,57 +453,214 @@ export function HospitalDashboardClient({
     }
   }
 
+  async function handleDischargeSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!dischargeTarget || !dischargeFile) return;
+
+    setDischarging(true);
+    setBookingMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append("finalBillAmount", finalBillAmount);
+      formData.append("finalPaymentStatus", finalPaymentStatus);
+      formData.append("file", dischargeFile);
+
+      const res = await fetch(
+        `/api/hospital/me/bookings/${dischargeTarget.id}/discharge`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        booking?: { patientDue: number; commissionAmount: number };
+      };
+
+      if (!res.ok) {
+        setBookingMessage({
+          type: "error",
+          text: data.error ?? "Unable to complete discharge.",
+        });
+        return;
+      }
+
+      setDischargeTarget(null);
+      setFinalBillAmount("");
+      setDischargeFile(null);
+      setBookingMessage({
+        type: "success",
+        text: `Discharged & PDF uploaded. Patient due: ₹${
+          data.booking?.patientDue ?? 0
+        }, Commission: ₹${data.booking?.commissionAmount ?? 0}.`,
+      });
+      await refreshDashboard();
+    } catch {
+      setBookingMessage({
+        type: "error",
+        text: "Network error during discharge.",
+      });
+    } finally {
+      setDischarging(false);
+    }
+  }
+
+  async function handleImageUpload(file: File | null) {
+    if (!file) return;
+    setUploadingImage(true);
+    setBedMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/hospital/me/image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok || !data.imageUrl) {
+        setBedMessage({
+          type: "error",
+          text: data.error ?? "Failed to upload hospital image.",
+        });
+        return;
+      }
+      setHospitalImageUrl(data.imageUrl);
+      setBedMessage({
+        type: "success",
+        text: "Hospital photo updated.",
+      });
+    } catch {
+      setBedMessage({
+        type: "error",
+        text: "Network error while uploading image.",
+      });
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  async function handleStayAlertSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!stayNotifyTarget) return;
+    setNotifyingAdmin(true);
+    setBookingMessage(null);
+    try {
+      const res = await fetch(
+        `/api/hospital/me/bookings/${stayNotifyTarget.id}/stay-alert`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: stayReason }),
+        }
+      );
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBookingMessage({
+          type: "error",
+          text: data.error ?? "Failed to notify admin.",
+        });
+        return;
+      }
+
+      setStayNotifyTarget(null);
+      setStayReason("");
+      setBookingMessage({
+        type: "success",
+        text: "Admin notified of extended stay.",
+      });
+      await refreshDashboard();
+    } catch {
+      setBookingMessage({
+        type: "error",
+        text: "Network error while notifying admin.",
+      });
+    } finally {
+      setNotifyingAdmin(false);
+    }
+  }
+
   const totalCapacity = beds.reduce((s, b) => s + b.totalBeds, 0);
   const totalAvailable = beds.reduce((s, b) => s + b.availableBeds, 0);
   const activeBookings = bookings.filter(
-    (b) => b.status === "pending" || b.status === "accepted"
+    (b) =>
+      b.status === "pending" ||
+      b.status === "accepted" ||
+      b.status === "arrived" ||
+      b.status === "admitted"
   );
   const historyBookings = bookings.filter(
     (b) =>
       b.status === "completed" ||
       b.status === "rejected" ||
-      b.status === "cancelled"
+      b.status === "cancelled" ||
+      b.status === "expired"
   );
-  const pendingCount = bookings.filter((b) => b.status === "pending").length;
   const emergencyPendingCount = bookings.filter(
     (b) => b.status === "pending" && b.isEmergency
   ).length;
+  const stayAlerts = bookings.filter((b) =>
+    isBookingOverStayLimit(b, stayAlertHours)
+  );
+  const trackingBooking = trackingBookingId
+    ? bookings.find((b) => b.id === trackingBookingId) ?? null
+    : null;
 
   const displayedBookings = tab === "active" ? activeBookings : historyBookings;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white shadow-xs">
+      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F766E] text-white"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C3AED] text-white"
             >
               <Activity className="h-5 w-5" />
             </Link>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-[#0F172A] sm:text-xl">
+                <h1 className="text-lg font-bold text-[#0F172A] dark:text-slate-100 sm:text-xl">
                   {hospital.name}
                 </h1>
-                <span className="rounded-full bg-[#F0FDFA] px-2.5 py-0.5 text-xs font-semibold text-[#0F766E] ring-1 ring-teal-200">
+                <span className="rounded-full bg-[#F5F3FF] dark:bg-purple-950/40 px-2.5 py-0.5 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 ring-1 ring-purple-200">
                   {hospital.type === "government" ? "Government" : "Private"}
                 </span>
                 <LiveDot connected={connected} />
               </div>
-              <p className="text-xs text-[#64748B]">
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
                 {hospital.city} • Signed in as {operatorEmail}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {hospitalImageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={hospitalImageUrl}
+                alt={hospital.name}
+                className="h-9 w-9 rounded-lg border border-[#E2E8F0] dark:border-slate-800 object-cover"
+              />
+            ) : null}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800">
+              <Upload className="h-3.5 w-3.5 text-[#7C3AED] dark:text-purple-400" />
+              {uploadingImage ? "Uploading..." : "Hospital Photo"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingImage}
+                onChange={(e) =>
+                  void handleImageUpload(e.target.files?.[0] ?? null)
+                }
+                className="sr-only"
+              />
+            </label>
             {hospital.isVerified ? (
               <Link
                 href={`/hospitals/${hospital.id}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F766E] hover:bg-[#F0FDFA]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
               >
                 Public Listing
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -357,15 +671,61 @@ export function HospitalDashboardClient({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        {/* Forced Stay Alert Banner (> stayAlertHours without discharge) */}
+        {stayAlerts.map((alertBooking) => (
+          <div
+            key={alertBooking.id}
+            role="alert"
+            className="flex flex-col justify-between gap-4 rounded-2xl border-2 border-[#E04F5F] bg-red-50 p-4 sm:flex-row sm:items-center"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#E04F5F]" />
+              <div className="text-sm">
+                <p className="font-bold text-[#E04F5F]">
+                  Stay Alert (&gt;{stayAlertHours}h): {alertBooking.patientName} (
+                  {alertBooking.admissionCode ?? alertBooking.bedType.name})
+                </p>
+                <p className="text-xs text-red-900">
+                  Action required: notify an administrator with the extension
+                  reason or discharge the patient and upload the PDF summary.
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStayNotifyTarget(alertBooking);
+                  setStayReason("");
+                }}
+                className="rounded-xl border border-red-300 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-[#E04F5F] hover:bg-red-100"
+              >
+                Notify Admin (with reason)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDischargeTarget(alertBooking);
+                  setFinalBillAmount("");
+                  setDischargeFile(null);
+                }}
+                className="rounded-xl bg-[#7C3AED] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9]"
+              >
+                Discharge & Upload PDF
+              </button>
+            </div>
+          </div>
+        ))}
+
         {!hospital.isVerified ? (
           <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
             <div>
               <p className="font-semibold">Pending Admin Verification</p>
               <p className="text-xs text-amber-800">
-                Your hospital is not yet visible in public search or able to
-                receive public requests until verified by a LifeGrid admin.
+                Your hospital is not visible in public search until verified by
+                an admin.
               </p>
             </div>
           </div>
@@ -373,73 +733,73 @@ export function HospitalDashboardClient({
 
         {/* Summary Strip */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Available Beds
             </p>
-            <p className="mt-2 text-3xl font-bold tabular-nums text-[#0F766E]">
+            <p className="mt-2 text-3xl font-bold tabular-nums text-[#7C3AED] dark:text-purple-400">
               {totalAvailable}
             </p>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              of {totalCapacity} total capacity
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+              of {totalCapacity} total
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-              Pending Requests
+          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+              Active Cases
             </p>
-            <p className="mt-2 text-3xl font-bold tabular-nums text-[#0F172A]">
-              {pendingCount}
+            <p className="mt-2 text-3xl font-bold tabular-nums text-[#0F172A] dark:text-slate-100">
+              {activeBookings.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Awaiting admission action
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+              Pending, accepted, or admitted
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Emergency Queue
             </p>
             <p
               className={`mt-2 text-3xl font-bold tabular-nums ${
-                emergencyPendingCount > 0 ? "text-[#DC2626]" : "text-[#0F172A]"
+                emergencyPendingCount > 0 ? "text-[#E04F5F]" : "text-[#0F172A] dark:text-slate-100"
               }`}
             >
               {emergencyPendingCount}
             </p>
-            <p className="mt-0.5 text-xs text-[#64748B]">
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
               Urgent requests pending
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-              Completed / History
+          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+              History
             </p>
-            <p className="mt-2 text-3xl font-bold tabular-nums text-[#0F172A]">
+            <p className="mt-2 text-3xl font-bold tabular-nums text-[#0F172A] dark:text-slate-100">
               {historyBookings.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Recent past bookings
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+              Discharged, rejected, expired
             </p>
           </div>
         </div>
 
         {/* Main 2-column grid */}
-        <div className="grid gap-8 lg:grid-cols-[1.15fr_1fr]">
+        <div className="grid gap-8 lg:grid-cols-[1.05fr_1.15fr]">
           {/* Left: Bed Steppers */}
           <section className="space-y-6">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-2.5">
-                  <BedDouble className="h-5 w-5 text-[#0F766E]" />
+                  <BedDouble className="h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
                   <div>
-                    <h2 className="text-lg font-bold text-[#0F172A]">
+                    <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
                       Live Bed Inventory
                     </h2>
-                    <p className="text-xs text-[#64748B]">
-                      Adjust available or total beds and save to broadcast live
+                    <p className="text-xs text-[#64748B] dark:text-slate-400">
+                      Adjust counts and save to broadcast live
                     </p>
                   </div>
                 </div>
@@ -448,7 +808,7 @@ export function HospitalDashboardClient({
                   type="button"
                   onClick={handleSaveBeds}
                   disabled={savingBeds || !dirtyBeds}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {savingBeds ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -464,8 +824,8 @@ export function HospitalDashboardClient({
                   role={bedMessage.type === "error" ? "alert" : "status"}
                   className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${
                     bedMessage.type === "success"
-                      ? "border-green-200 bg-green-50 text-[#16A34A]"
-                      : "border-red-200 bg-red-50 text-[#DC2626]"
+                      ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:text-purple-400"
+                      : "border-red-200 bg-red-50 text-[#E04F5F]"
                   }`}
                 >
                   {bedMessage.type === "success" ? (
@@ -481,22 +841,22 @@ export function HospitalDashboardClient({
                 {beds.map((bed) => (
                   <div
                     key={bed.bedTypeId}
-                    className="flex flex-col justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-slate-50/70 p-4 sm:flex-row sm:items-center"
+                    className="space-y-3 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50/70 p-4"
                   >
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                     <div>
-                      <p className="font-bold text-[#0F172A]">{bed.name}</p>
-                      <p className="text-xs text-[#64748B]">
+                      <p className="font-bold text-[#0F172A] dark:text-slate-100">{bed.name}</p>
+                      <p className="text-xs text-[#64748B] dark:text-slate-400">
                         {bed.availableBeds} available of {bed.totalBeds} total
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4">
-                      {/* Available stepper */}
                       <div>
-                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
                           Available
                         </span>
-                        <div className="inline-flex items-center rounded-xl border border-[#E2E8F0] bg-white">
+                        <div className="inline-flex items-center rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900">
                           <button
                             type="button"
                             aria-label={`Decrease available ${bed.name} beds`}
@@ -508,7 +868,7 @@ export function HospitalDashboardClient({
                               )
                             }
                             disabled={bed.availableBeds <= 0}
-                            className="p-2 text-[#0F172A] hover:bg-slate-50 disabled:opacity-30"
+                            className="p-2 text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"
                           >
                             <Minus className="h-4 w-4" />
                           </button>
@@ -525,7 +885,7 @@ export function HospitalDashboardClient({
                                 Number(e.target.value)
                               )
                             }
-                            className="w-14 border-x border-[#E2E8F0] py-1.5 text-center text-sm font-bold tabular-nums text-[#0F766E] focus:outline-none"
+                            className="w-14 border-x border-[#E2E8F0] dark:border-slate-800 py-1.5 text-center text-sm font-bold tabular-nums text-[#7C3AED] dark:text-purple-400 focus:outline-none"
                           />
                           <button
                             type="button"
@@ -538,19 +898,18 @@ export function HospitalDashboardClient({
                               )
                             }
                             disabled={bed.availableBeds >= bed.totalBeds}
-                            className="p-2 text-[#0F172A] hover:bg-slate-50 disabled:opacity-30"
+                            className="p-2 text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"
                           >
                             <Plus className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Total stepper */}
                       <div>
-                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
                           Total
                         </span>
-                        <div className="inline-flex items-center rounded-xl border border-[#E2E8F0] bg-white">
+                        <div className="inline-flex items-center rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900">
                           <button
                             type="button"
                             aria-label={`Decrease total ${bed.name} beds`}
@@ -562,7 +921,7 @@ export function HospitalDashboardClient({
                               )
                             }
                             disabled={bed.totalBeds <= 0}
-                            className="p-2 text-[#0F172A] hover:bg-slate-50 disabled:opacity-30"
+                            className="p-2 text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"
                           >
                             <Minus className="h-4 w-4" />
                           </button>
@@ -578,7 +937,7 @@ export function HospitalDashboardClient({
                                 Number(e.target.value)
                               )
                             }
-                            className="w-14 border-x border-[#E2E8F0] py-1.5 text-center text-sm font-semibold tabular-nums text-[#0F172A] focus:outline-none"
+                            className="w-14 border-x border-[#E2E8F0] dark:border-slate-800 py-1.5 text-center text-sm font-semibold tabular-nums text-[#0F172A] dark:text-slate-100 focus:outline-none"
                           />
                           <button
                             type="button"
@@ -590,29 +949,66 @@ export function HospitalDashboardClient({
                                 bed.totalBeds + 1
                               )
                             }
-                            className="p-2 text-[#0F172A] hover:bg-slate-50"
+                            className="p-2 text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             <Plus className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
                     </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 dark:border-slate-800/70 pt-3 text-xs">
+                      <span className="rounded-md bg-white dark:bg-slate-900 px-2 py-1 font-semibold text-[#7C3AED] dark:text-purple-400 ring-1 ring-slate-200">
+                        Booking Fee:{" "}
+                        {hospital.type === "private" && bed.bookingFee > 0
+                          ? `₹${bed.bookingFee}`
+                          : "Free (₹0)"}{" "}
+                        (Admin)
+                      </span>
+                      {hospital.type === "private" ? (
+                        <label className="flex items-center gap-1.5 text-[#64748B] dark:text-slate-400">
+                          <span>Daily Charge (₹/day):</span>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Optional"
+                            value={bed.dailyCharge ?? ""}
+                            onChange={(e) =>
+                              updateBedCharge(
+                                bed.bedTypeId,
+                                "dailyCharge",
+                                e.target.value
+                              )
+                            }
+                            className="w-24 rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1 font-semibold text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                          />
+                        </label>
+                      ) : bed.dailyCharge !== null ? (
+                        <span className="rounded-md bg-white dark:bg-slate-900 px-2 py-1 text-[#64748B] dark:text-slate-400 ring-1 ring-slate-200">
+                          Daily: ₹{bed.dailyCharge}
+                        </span>
+                      ) : null}
+                      <span className="rounded-md bg-white dark:bg-slate-900 px-2 py-1 text-[#64748B] dark:text-slate-400 ring-1 ring-slate-200">
+                        Commission: {bed.commissionPercent}% (Admin)
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Recent Bed Audit Logs (from DB trigger) */}
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+            {/* Recent Bed Audit Logs */}
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
               <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-[#0F766E]" />
-                <h3 className="text-sm font-bold text-[#0F172A]">
+                <History className="h-4 w-4 text-[#7C3AED] dark:text-purple-400" />
+                <h3 className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
                   Recent Bed Update Audit Trail
                 </h3>
               </div>
 
               {logs.length === 0 ? (
-                <p className="mt-3 text-xs text-[#64748B]">
+                <p className="mt-3 text-xs text-[#64748B] dark:text-slate-400">
                   No bed changes logged yet.
                 </p>
               ) : (
@@ -620,19 +1016,19 @@ export function HospitalDashboardClient({
                   {logs.slice(0, 6).map((log) => (
                     <div
                       key={log.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
                     >
-                      <span className="font-semibold text-[#0F172A]">
+                      <span className="font-semibold text-[#0F172A] dark:text-slate-100">
                         {log.bedTypeName}
                       </span>
-                      <span className="text-[#64748B]">
-                        Available:{" "}
-                        <strong className="text-[#0F172A]">
+                      <span className="text-[#64748B] dark:text-slate-400">
+                        Avail:{" "}
+                        <strong className="text-[#0F172A] dark:text-slate-100">
                           {log.previousAvailable} → {log.newAvailable}
                         </strong>{" "}
                         • Total: {log.previousTotal} → {log.newTotal}
                       </span>
-                      <span className="text-[#64748B]">
+                      <span className="text-[#64748B] dark:text-slate-400">
                         {new Date(log.changedAt).toLocaleTimeString([], {
                           hour: "2-digit",
                           minute: "2-digit",
@@ -646,26 +1042,25 @@ export function HospitalDashboardClient({
           </section>
 
           {/* Right: Incoming Requests & History */}
-          <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <section className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
-                <h2 className="text-lg font-bold text-[#0F172A]">
-                  Bed Requests
+                <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+                  Admission & Bed Queue
                 </h2>
-                <p className="text-xs text-[#64748B]">
-                  Accepting atomically reserves 1 bed; completing keeps count
-                  unchanged
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  Emergency requests are prioritized at the top
                 </p>
               </div>
 
-              <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-slate-50 p-1 text-xs font-semibold">
+              <div className="inline-flex rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setTab("active")}
                   className={`rounded-lg px-3 py-1.5 transition ${
                     tab === "active"
-                      ? "bg-white text-[#0F766E] shadow-xs"
-                      : "text-[#64748B] hover:text-[#0F172A]"
+                      ? "bg-white dark:bg-slate-900 text-[#7C3AED] dark:text-purple-400 shadow-xs"
+                      : "text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:text-slate-100"
                   }`}
                 >
                   Active ({activeBookings.length})
@@ -675,8 +1070,8 @@ export function HospitalDashboardClient({
                   onClick={() => setTab("history")}
                   className={`rounded-lg px-3 py-1.5 transition ${
                     tab === "history"
-                      ? "bg-white text-[#0F766E] shadow-xs"
-                      : "text-[#64748B] hover:text-[#0F172A]"
+                      ? "bg-white dark:bg-slate-900 text-[#7C3AED] dark:text-purple-400 shadow-xs"
+                      : "text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:text-slate-100"
                   }`}
                 >
                   History ({historyBookings.length})
@@ -689,8 +1084,8 @@ export function HospitalDashboardClient({
                 role={bookingMessage.type === "error" ? "alert" : "status"}
                 className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
                   bookingMessage.type === "success"
-                    ? "border-green-200 bg-green-50 text-[#16A34A]"
-                    : "border-red-200 bg-red-50 text-[#DC2626]"
+                    ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:text-purple-400"
+                    : "border-red-200 bg-red-50 text-[#E04F5F]"
                 }`}
               >
                 {bookingMessage.text}
@@ -699,10 +1094,10 @@ export function HospitalDashboardClient({
 
             <div className="mt-5 space-y-4">
               {displayedBookings.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#E2E8F0] bg-slate-50 p-8 text-center text-sm text-[#64748B]">
+                <div className="rounded-xl border border-dashed border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-8 text-center text-sm text-[#64748B] dark:text-slate-400">
                   {tab === "active"
                     ? "No active bed requests right now."
-                    : "No completed, rejected, or cancelled bookings yet."}
+                    : "No completed, rejected, or expired bookings yet."}
                 </div>
               ) : (
                 displayedBookings.map((booking) => {
@@ -713,14 +1108,14 @@ export function HospitalDashboardClient({
                       key={booking.id}
                       className={`rounded-xl border p-4 ${
                         booking.isEmergency && booking.status === "pending"
-                          ? "border-red-200 bg-red-50/40"
-                          : "border-[#E2E8F0] bg-white"
+                          ? "border-red-300 bg-red-50/40"
+                          : "border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {booking.isEmergency ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[11px] font-bold uppercase text-white">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E04F5F] px-2.5 py-0.5 text-[11px] font-bold uppercase text-white">
                               <AlertCircle className="h-3 w-3" />
                               Emergency
                             </span>
@@ -732,12 +1127,26 @@ export function HospitalDashboardClient({
                           >
                             {booking.status}
                           </span>
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-[#0F172A]">
+                          <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100">
                             {booking.bedType.name}
                           </span>
+                          {booking.status === "admitted" ||
+                          booking.status === "completed" ? (
+                            booking.admissionCode ? (
+                              <span className="rounded-full bg-[#F5F3FF] dark:bg-purple-950/40 px-2.5 py-0.5 font-mono text-xs font-bold text-[#7C3AED] dark:text-purple-400">
+                                {booking.admissionCode}
+                              </span>
+                            ) : null
+                          ) : booking.status === "accepted" ||
+                            booking.status === "arrived" ? (
+                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                              Ask patient for code (
+                              {booking.admissionCode ?? "LG-****"})
+                            </span>
+                          ) : null}
                         </div>
 
-                        <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">
+                        <span className="inline-flex items-center gap-1 text-xs text-[#64748B] dark:text-slate-400">
                           <Clock className="h-3.5 w-3.5" />
                           {new Date(booking.createdAt).toLocaleString([], {
                             dateStyle: "short",
@@ -747,34 +1156,79 @@ export function HospitalDashboardClient({
                       </div>
 
                       <div className="mt-3">
-                        <p className="text-base font-bold text-[#0F172A]">
+                        <p className="text-base font-bold text-[#0F172A] dark:text-slate-100">
                           {booking.patientName}
                         </p>
-                        <a
-                          href={`tel:${booking.patientPhone.replace(/\s+/g, "")}`}
-                          className="mt-0.5 inline-flex items-center gap-1.5 text-sm font-medium text-[#0F766E] hover:underline"
-                        >
-                          <Phone className="h-3.5 w-3.5" />
-                          {booking.patientPhone}
-                        </a>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-[#64748B] dark:text-slate-400">
+                          <a
+                            href={`tel:${booking.patientPhone.replace(/\s+/g, "")}`}
+                            className="inline-flex items-center gap-1 font-medium text-[#7C3AED] dark:text-purple-400 hover:underline"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            {booking.patientPhone}
+                          </a>
+                          {booking.patientArea ? (
+                            <span>Area: {booking.patientArea}</span>
+                          ) : null}
+                          {booking.etaMinutes !== null ||
+                          booking.remainingEtaMinutes !== null ? (
+                            <span>
+                              ETA: ~
+                              {booking.remainingEtaMinutes ?? booking.etaMinutes}
+                              m
+                            </span>
+                          ) : null}
+                          {booking.arriveBy && booking.status === "accepted" ? (
+                            <span className="font-semibold text-[#E04F5F]">
+                              Arrive by{" "}
+                              {new Date(booking.arriveBy).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          ) : null}
+                        </div>
+
                         {booking.notes ? (
-                          <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-[#64748B]">
+                          <p className="mt-2 rounded-lg bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-[#64748B] dark:text-slate-400">
                             {booking.notes}
                           </p>
                         ) : null}
-                        {booking.rejectionReason ? (
-                          <p className="mt-2 text-xs text-[#DC2626]">
-                            Reason: {booking.rejectionReason}
-                          </p>
+
+                        {booking.finalBillAmount !== null ? (
+                          <div className="mt-2 flex flex-wrap gap-3 rounded-lg bg-purple-50/70 px-3 py-2 text-xs text-[#0F172A] dark:text-slate-100">
+                            <span>
+                              Bill: <strong>₹{booking.finalBillAmount}</strong>
+                            </span>
+                            <span>
+                              Due: <strong>₹{booking.patientDue}</strong>
+                            </span>
+                            <span>
+                              Comm: <strong>₹{booking.commissionAmount}</strong>
+                            </span>
+                            {booking.documents[0] ? (
+                              <a
+                                href={booking.documents[0].fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-[#7C3AED] dark:text-purple-400 hover:underline"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                PDF
+                              </a>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
 
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <span className="text-xs font-medium text-[#64748B]">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+                        <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                           {booking.isEmergency
-                            ? "Emergency Priority (No Pre-Payment)"
+                            ? "Emergency Priority"
                             : booking.payment?.status === "paid"
-                              ? `Paid ₹${Math.round(booking.payment.amountPaise / 100)}`
+                              ? `Advance Paid ₹${Math.round(
+                                  booking.payment.amountPaise / 100
+                                )}`
                               : "Free Govt Booking"}
                         </span>
 
@@ -787,7 +1241,7 @@ export function HospitalDashboardClient({
                                 setRejectingId(booking.id);
                                 setRejectionReason("");
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-red-50 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-slate-800 px-3 py-1.5 text-xs font-semibold text-[#E04F5F] hover:bg-red-50 disabled:opacity-50"
                             >
                               <X className="h-3.5 w-3.5" />
                               Reject
@@ -798,7 +1252,7 @@ export function HospitalDashboardClient({
                               onClick={() =>
                                 void handleBookingAction(booking.id, "accept")
                               }
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#115E59] disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
                             >
                               {isBusy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -810,8 +1264,46 @@ export function HospitalDashboardClient({
                           </div>
                         ) : null}
 
-                        {booking.status === "accepted" && !isRejecting ? (
-                          <div className="flex items-center gap-2">
+                        {(booking.status === "accepted" ||
+                          booking.status === "arrived") &&
+                        !isRejecting ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {booking.status === "accepted" ? (
+                              <button
+                                type="button"
+                                onClick={() => setTrackingBookingId(booking.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-[#F5F3FF] dark:bg-purple-950/40 px-2.5 py-1.5 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-purple-100"
+                              >
+                                <Navigation className="h-3.5 w-3.5" />
+                                Track Patient Live
+                              </button>
+                            ) : null}
+                            <input
+                              type="text"
+                              value={admitInputs[booking.id] ?? ""}
+                              onChange={(e) =>
+                                setAdmitInputs((prev) => ({
+                                  ...prev,
+                                  [booking.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="LG-YYYY-XXXX"
+                              required
+                              className="w-32 rounded-lg border border-[#E2E8F0] dark:border-slate-800 px-2 py-1 text-xs font-mono focus:border-[#7C3AED] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy || !(admitInputs[booking.id] ?? "").trim()}
+                              onClick={() =>
+                                void handleBookingAction(booking.id, "admit", {
+                                  admissionCode: admitInputs[booking.id],
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Verify ID / Start Treatment
+                            </button>
                             <button
                               type="button"
                               disabled={isBusy}
@@ -819,26 +1311,26 @@ export function HospitalDashboardClient({
                                 setRejectingId(booking.id);
                                 setRejectionReason("");
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold text-[#64748B] hover:bg-slate-50 disabled:opacity-50"
+                              className="rounded-lg border border-[#E2E8F0] dark:border-slate-800 px-2.5 py-1.5 text-xs font-semibold text-[#64748B] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                             >
-                              Release Bed
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void handleBookingAction(booking.id, "complete")
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#16A34A] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-95 disabled:opacity-50"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                              )}
-                              Mark Completed
+                              Release
                             </button>
                           </div>
+                        ) : null}
+
+                        {booking.status === "admitted" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDischargeTarget(booking);
+                              setFinalBillAmount("");
+                              setDischargeFile(null);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-95"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            Discharge & Upload PDF
+                          </button>
                         ) : null}
                       </div>
 
@@ -848,14 +1340,14 @@ export function HospitalDashboardClient({
                             type="text"
                             value={rejectionReason}
                             onChange={(e) => setRejectionReason(e.target.value)}
-                            placeholder="Optional reason (e.g. ward under sanitization)"
-                            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+                            placeholder="Optional reason"
+                            className="w-full rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs focus:border-[#7C3AED] focus:outline-none"
                           />
                           <div className="flex justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setRejectingId(null)}
-                              className="rounded-lg px-3 py-1 text-xs font-medium text-[#64748B] hover:bg-white"
+                              className="rounded-lg px-3 py-1 text-xs font-medium text-[#64748B] dark:text-slate-400"
                             >
                               Cancel
                             </button>
@@ -863,15 +1355,13 @@ export function HospitalDashboardClient({
                               type="button"
                               disabled={isBusy}
                               onClick={() =>
-                                void handleBookingAction(
-                                  booking.id,
-                                  "reject",
-                                  rejectionReason
-                                )
+                                void handleBookingAction(booking.id, "reject", {
+                                  rejectionReason,
+                                })
                               }
-                              className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                              className="rounded-lg bg-[#E04F5F] px-3 py-1 text-xs font-semibold text-white hover:bg-[#C83E4D] disabled:opacity-50"
                             >
-                              {isBusy ? "Updating..." : "Confirm Reject"}
+                              Confirm Reject
                             </button>
                           </div>
                         </div>
@@ -884,6 +1374,163 @@ export function HospitalDashboardClient({
           </section>
         </div>
       </main>
+
+      {/* Discharge Modal */}
+      {dischargeTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={handleDischargeSubmit}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+              Discharge {dischargeTarget.patientName}
+            </h2>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Enter the final bill amount and upload the discharge summary PDF.
+              Advance paid:{" "}
+              <strong>
+                ₹
+                {dischargeTarget.payment?.status === "paid"
+                  ? (dischargeTarget.payment.amountPaise / 100).toFixed(2)
+                  : "0.00"}
+              </strong>
+              .
+            </p>
+
+            <div>
+              <label
+                htmlFor="discharge-bill"
+                className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100"
+              >
+                Final Bill Amount (INR)
+              </label>
+              <input
+                id="discharge-bill"
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                value={finalBillAmount}
+                onChange={(e) => setFinalBillAmount(e.target.value)}
+                placeholder="e.g. 12500"
+                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2 text-sm focus:border-[#7C3AED] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="discharge-pay-status"
+                className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100"
+              >
+                Final Payment Status
+              </label>
+              <select
+                id="discharge-pay-status"
+                value={finalPaymentStatus}
+                onChange={(e) =>
+                  setFinalPaymentStatus(e.target.value as "paid" | "unpaid")
+                }
+                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm focus:border-[#7C3AED] focus:outline-none"
+              >
+                <option value="paid">Paid</option>
+                <option value="unpaid">Unpaid / Pending</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="discharge-pdf"
+                className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100"
+              >
+                Discharge Summary PDF (max 5 MB)
+              </label>
+              <input
+                id="discharge-pdf"
+                type="file"
+                accept="application/pdf,.pdf"
+                required
+                onChange={(e) =>
+                  setDischargeFile(e.target.files?.[0] ?? null)
+                }
+                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 p-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDischargeTarget(null)}
+                className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={discharging || !dischargeFile}
+                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+              >
+                {discharging ? "Uploading..." : "Complete Discharge"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {/* Stay Alert Notify Admin Modal */}
+      {stayNotifyTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={handleStayAlertSubmit}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+              Notify Admin: Extended Stay
+            </h2>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Explain why {stayNotifyTarget.patientName} requires extended stay
+              beyond {stayAlertHours} hours.
+            </p>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={stayReason}
+              onChange={(e) => setStayReason(e.target.value)}
+              placeholder="Clinical observation / ongoing ventilator support..."
+              className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 p-3 text-sm focus:border-[#7C3AED] focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setStayNotifyTarget(null)}
+                className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={notifyingAdmin}
+                className="rounded-xl bg-[#E04F5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C83E4D] disabled:opacity-60"
+              >
+                {notifyingAdmin ? "Sending..." : "Send Alert to Admin"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {/* Live Patient Tracking Modal */}
+      {trackingBooking ? (
+        <PatientLiveMapModal
+          hospital={{
+            name: hospital.name,
+            latitude: hospital.latitude,
+            longitude: hospital.longitude,
+          }}
+          booking={trackingBooking}
+          onClose={() => setTrackingBookingId(null)}
+        />
+      ) : null}
     </div>
   );
 }

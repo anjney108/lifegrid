@@ -26,6 +26,8 @@ export default async function HospitalDetailPage({
     notFound();
   }
 
+  const isOwnHospital = sessionUser?.hospital?.id === hospital.id;
+
   return (
     <Suspense
       fallback={
@@ -36,13 +38,10 @@ export default async function HospitalDetailPage({
     >
       <HospitalDetailClient
         initialHospital={hospital}
-        isPatientSignedIn={sessionUser?.role === "patient"}
-        defaultPatientName={
-          sessionUser?.role === "patient" ? sessionUser.name : ""
-        }
-        defaultPatientPhone={
-          sessionUser?.role === "patient" ? (sessionUser.phone ?? "") : ""
-        }
+        isPatientSignedIn={Boolean(sessionUser)}
+        isOwnHospital={isOwnHospital}
+        defaultPatientName={sessionUser ? sessionUser.name : ""}
+        defaultPatientPhone={sessionUser ? (sessionUser.phone ?? "") : ""}
       />
     </Suspense>
   );

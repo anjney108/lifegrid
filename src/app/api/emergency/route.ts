@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
+import { estimateEtaMinutes, getPlatformThresholds } from "@/lib/eta";
 import { haversineKm, toNumber } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rateLimit";
@@ -210,6 +212,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const thresholds = await getPlatformThresholds();
+    const etaMinutes = await estimateEtaMinutes({
+      fromLat: lat,
+      fromLng: lng,
+      toLat: chosenHospital.latitude,
+      toLng: chosenHospital.longitude,
+      defaultSpeedKmph: thresholds.defaultSpeedKmph,
+    });
+
+    const admissionCode = `LG-${new Date().getFullYear()}-${crypto
+      .randomBytes(2)
+      .toString("hex")
+      .toUpperCase()}${crypto.randomInt(10, 99)}`;
+
     const booking = await prisma.booking.create({
       data: {
         patientId: sessionUser?.id ?? null,
@@ -221,12 +237,16 @@ export async function POST(req: NextRequest) {
         isEmergency: true,
         patientLat: lat,
         patientLng: lng,
+        eta_minutes: etaMinutes,
+        admission_code: admissionCode,
         status: "pending",
       },
       select: {
         id: true,
         status: true,
         isEmergency: true,
+        eta_minutes: true,
+        admission_code: true,
         createdAt: true,
       },
     });
@@ -269,6 +289,8 @@ export async function POST(req: NextRequest) {
           status: booking.status,
           isEmergency: booking.isEmergency,
           bedTypeName: bedType.name,
+          etaMinutes: booking.eta_minutes,
+          admissionCode: booking.admission_code,
           createdAt: booking.createdAt.toISOString(),
         },
         hospital: {

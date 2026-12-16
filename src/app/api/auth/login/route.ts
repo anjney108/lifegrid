@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     return jsonError(formatZodError(parsed.error), 400);
   }
 
-  const { email, password } = parsed.data;
+  const { email, password, role: requestedRole } = parsed.data;
 
   try {
     const user = await prisma.user.findUnique({
@@ -63,9 +63,13 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    if (user && user.passwordHash === null) {
+      return jsonError("This account uses Google Sign-In", 400);
+    }
+
     const passwordValid = await verifyPassword(
       password,
-      user ? user.passwordHash : DUMMY_BCRYPT_HASH
+      user && user.passwordHash ? user.passwordHash : DUMMY_BCRYPT_HASH
     );
 
     if (!user || !passwordValid) {
@@ -74,6 +78,13 @@ export async function POST(req: NextRequest) {
 
     if (!user.isActive) {
       return jsonError("This account has been deactivated", 403);
+    }
+
+    if (requestedRole && user.role !== requestedRole) {
+      return jsonError(
+        `This account is registered as "${user.role}", not "${requestedRole}". Please select the matching role.`,
+        403
+      );
     }
 
     if (user.role === "hospital" && (!user.hospital || !user.hospital.isActive)) {

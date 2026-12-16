@@ -9,6 +9,7 @@ export interface SessionUser {
   name: string;
   email: string;
   phone: string | null;
+  avatarUrl: string | null;
   role: UserRole;
   isActive: boolean;
   createdAt: Date;
@@ -39,6 +40,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       name: true,
       email: true,
       phone: true,
+      avatar_url: true,
       role: true,
       isActive: true,
       createdAt: true,
@@ -57,7 +59,17 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     return null;
   }
 
-  return user;
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    avatarUrl: user.avatar_url,
+    role: user.role,
+    isActive: user.isActive,
+    createdAt: user.createdAt,
+    hospital: user.hospital,
+  };
 }
 
 export type RequireSessionResult =

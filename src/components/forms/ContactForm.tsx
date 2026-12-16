@@ -50,19 +50,19 @@ export function ContactForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm sm:p-8"
+      className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm sm:p-8"
     >
       {error ? (
         <div
           role="alert"
-          className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#DC2626]"
+          className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#E04F5F]"
         >
           {error}
         </div>
       ) : null}
 
       {success ? (
-        <div className="mb-5 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-[#16A34A]">
+        <div className="mb-5 flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-sm text-[#7C3AED] dark:text-purple-400">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {success}
         </div>
@@ -72,7 +72,7 @@ export function ContactForm() {
         <div>
           <label
             htmlFor="contact-name"
-            className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-slate-100"
           >
             Your Name
           </label>
@@ -84,14 +84,14 @@ export function ContactForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Full name"
-            className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor="contact-email"
-            className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-slate-100"
           >
             Email Address
           </label>
@@ -102,16 +102,16 @@ export function ContactForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor="contact-phone"
-            className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-slate-100"
           >
-            Phone <span className="text-[#64748B]">(optional)</span>
+            Phone <span className="text-[#64748B] dark:text-slate-400">(optional)</span>
           </label>
           <input
             id="contact-phone"
@@ -119,16 +119,16 @@ export function ContactForm() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+91 98765 43210"
-            className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor="contact-subject"
-            className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-slate-100"
           >
-            Subject <span className="text-[#64748B]">(optional)</span>
+            Subject <span className="text-[#64748B] dark:text-slate-400">(optional)</span>
           </label>
           <input
             id="contact-subject"
@@ -136,14 +136,14 @@ export function ContactForm() {
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Hospital onboarding / Support"
-            className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
         <div className="sm:col-span-2">
           <label
             htmlFor="contact-message"
-            className="mb-1.5 block text-sm font-medium text-[#0F172A]"
+            className="mb-1.5 block text-sm font-medium text-[#0F172A] dark:text-slate-100"
           >
             Message
           </label>
@@ -155,7 +155,7 @@ export function ContactForm() {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Tell us how we can help..."
-            className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
       </div>
@@ -163,7 +163,7 @@ export function ContactForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#115E59] disabled:opacity-60"
+        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
       >
         {submitting ? (
           <>

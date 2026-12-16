@@ -5,6 +5,7 @@ import {
   getBedTypes,
   queryPublicHospitals,
 } from "@/lib/hospitalQueries";
+import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function HospitalsPage({
       ? "distance"
       : "rating";
 
-  const [cities, bedTypes, initialData] = await Promise.all([
+  const [cities, bedTypes, initialData, sessionUser] = await Promise.all([
     getAvailableCities(),
     getBedTypes(),
     queryPublicHospitals({
@@ -59,10 +60,12 @@ export default async function HospitalsPage({
       page: 1,
       limit: 10,
     }),
+    getSessionUser(),
   ]);
 
   return (
     <HospitalsExplorer
+      userId={sessionUser?.id ?? null}
       cities={cities}
       bedTypes={bedTypes}
       initialData={initialData}

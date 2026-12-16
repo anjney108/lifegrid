@@ -9,6 +9,8 @@ export interface BedInventoryDTO {
   displayOrder: number;
   totalBeds: number;
   availableBeds: number;
+  bookingFee: number;
+  dailyCharge: number | null;
   updatedAt: string | null;
 }
 
@@ -102,12 +104,23 @@ function buildNormalizedBeds(
     bedTypeId: number;
     totalBeds: number;
     availableBeds: number;
+    booking_fee: Prisma.Decimal | number | string;
+    daily_charge: Prisma.Decimal | number | string | null;
     updatedAt: Date;
-  }>
+  }>,
+  hospitalType: HospitalType | "government" | "private",
+  hospitalDefaultBookingFee: number
 ): BedInventoryDTO[] {
   const byType = new Map(rows.map((r) => [r.bedTypeId, r]));
   return allBedTypes.map((bt) => {
     const match = byType.get(bt.id);
+    const bedFee = match ? toNumber(match.booking_fee, 0) : 0;
+    const effectiveFee =
+      hospitalType === "private"
+        ? bedFee > 0
+          ? bedFee
+          : hospitalDefaultBookingFee
+        : 0;
     return {
       bedTypeId: bt.id,
       slug: bt.slug,
@@ -115,6 +128,11 @@ function buildNormalizedBeds(
       displayOrder: bt.displayOrder,
       totalBeds: match?.totalBeds ?? 0,
       availableBeds: match?.availableBeds ?? 0,
+      bookingFee: effectiveFee,
+      dailyCharge:
+        match && match.daily_charge !== null
+          ? toNumber(match.daily_charge, 0)
+          : null,
       updatedAt: match ? match.updatedAt.toISOString() : null,
     };
   });
@@ -182,6 +200,8 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
               bedTypeId: true,
               totalBeds: true,
               availableBeds: true,
+              booking_fee: true,
+              daily_charge: true,
               updatedAt: true,
             },
           })
@@ -195,9 +215,12 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
     }
 
     items = nearbyRows.map((row) => {
+      const hType = row.type === "government" ? "government" : "private";
       const normalizedBeds = buildNormalizedBeds(
         allBedTypes,
-        bedsByHospital.get(row.id) ?? []
+        bedsByHospital.get(row.id) ?? [],
+        hType,
+        row.booking_fee
       );
       return {
         id: row.id,
@@ -258,6 +281,8 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
             bedTypeId: true,
             totalBeds: true,
             availableBeds: true,
+            booking_fee: true,
+            daily_charge: true,
             updatedAt: true,
           },
         },
@@ -265,7 +290,12 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
     });
 
     items = rows.map((row) => {
-      const normalizedBeds = buildNormalizedBeds(allBedTypes, row.hospitalBeds);
+      const normalizedBeds = buildNormalizedBeds(
+        allBedTypes,
+        row.hospitalBeds,
+        row.type,
+        row.bookingFee
+      );
       return {
         id: row.id,
         name: row.name,
@@ -382,6 +412,8 @@ export async function getPublicHospitalById(id: string) {
           bedTypeId: true,
           totalBeds: true,
           availableBeds: true,
+          booking_fee: true,
+          daily_charge: true,
           updatedAt: true,
         },
       },
@@ -405,7 +437,12 @@ export async function getPublicHospitalById(id: string) {
 
   if (!hospital) return null;
 
-  const normalizedBeds = buildNormalizedBeds(allBedTypes, hospital.hospitalBeds);
+  const normalizedBeds = buildNormalizedBeds(
+    allBedTypes,
+    hospital.hospitalBeds,
+    hospital.type,
+    hospital.bookingFee
+  );
 
   return {
     id: hospital.id,

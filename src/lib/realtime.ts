@@ -21,6 +21,15 @@ export interface BookingUpdatePayload {
   updatedAt: string;
 }
 
+export interface PatientLocationPayload {
+  bookingId: string;
+  hospitalId: string;
+  lastLat: number;
+  lastLng: number;
+  lastLocationAt: string;
+  remainingEtaMinutes: number;
+}
+
 export function isRealtimeConfigured(): boolean {
   return Boolean(
     process.env.PUSHER_APP_ID &&
@@ -93,6 +102,29 @@ export async function publishBookingUpdate(
   } catch (err) {
     console.error(
       "publishBookingUpdate error:",
+      err instanceof Error ? err.message : "unknown"
+    );
+  }
+}
+
+/**
+ * Publishes live patient GPS location updates to the hospital reception channel.
+ */
+export async function publishPatientLocation(
+  payload: PatientLocationPayload
+): Promise<void> {
+  const pusher = getPusherServer();
+  if (!pusher) return;
+
+  try {
+    await pusher.trigger(
+      `hospital-${payload.hospitalId}`,
+      "patient-location",
+      payload
+    );
+  } catch (err) {
+    console.error(
+      "publishPatientLocation error:",
       err instanceof Error ? err.message : "unknown"
     );
   }

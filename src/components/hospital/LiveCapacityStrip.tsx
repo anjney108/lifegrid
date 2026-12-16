@@ -14,13 +14,13 @@ function getCardMeta(slug: string) {
       return {
         label: "Emergency Beds",
         icon: Siren,
-        accent: "bg-red-50 text-[#DC2626]",
+        accent: "bg-red-50 text-[#E04F5F]",
       };
     case "icu":
       return {
         label: "ICU Beds",
         icon: HeartPulse,
-        accent: "bg-[#F0FDFA] text-[#0F766E]",
+        accent: "bg-[#F5F3FF] dark:bg-purple-950/40 text-[#7C3AED] dark:text-purple-400",
       };
     case "oxygen":
       return {
@@ -33,7 +33,7 @@ function getCardMeta(slug: string) {
       return {
         label: "Ventilator Beds",
         icon: Activity,
-        accent: "bg-teal-50 text-[#0F766E]",
+        accent: "bg-purple-50 text-[#7C3AED] dark:text-purple-400",
       };
   }
 }
@@ -77,10 +77,10 @@ export function LiveCapacityStrip({
     <section aria-label="Live network capacity" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-[#0F172A] sm:text-2xl">
+          <h2 className="text-xl font-bold text-[#0F172A] dark:text-slate-100 sm:text-2xl">
             Live Network Capacity
           </h2>
-          <p className="text-sm text-[#64748B]">
+          <p className="text-sm text-[#64748B] dark:text-slate-400">
             Real-time bed counts across {stats.hospitalCount} verified hospitals
           </p>
         </div>
@@ -94,7 +94,7 @@ export function LiveCapacityStrip({
           return (
             <div
               key={card.slug}
-              className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs transition hover:shadow-sm"
+              className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs transition hover:shadow-sm"
             >
               <div className="flex items-center justify-between">
                 <span
@@ -103,16 +103,16 @@ export function LiveCapacityStrip({
                   <Icon className="h-5 w-5" />
                 </span>
                 {connected ? (
-                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#16A34A]" />
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#7C3AED]" />
                 ) : null}
               </div>
-              <p className="mt-4 text-3xl font-bold tabular-nums text-[#0F172A]">
+              <p className="mt-4 text-3xl font-bold tabular-nums text-[#0F172A] dark:text-slate-100">
                 {card.availableBeds}
               </p>
-              <p className="mt-1 text-sm font-semibold text-[#0F172A]">
+              <p className="mt-1 text-sm font-semibold text-[#0F172A] dark:text-slate-100">
                 {meta.label}
               </p>
-              <p className="mt-0.5 text-xs text-[#64748B]">
+              <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
                 of {card.totalBeds} total capacity
               </p>
             </div>
