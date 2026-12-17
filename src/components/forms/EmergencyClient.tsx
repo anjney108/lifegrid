@@ -13,6 +13,7 @@ import {
   Phone,
 } from "lucide-react";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { BackButton } from "@/components/layout/BackButton";
 import { MapPinPicker } from "@/components/hospital/MapPinPicker";
 import { getEmergencyContactConfig } from "@/lib/emergencyConfig";
 import { buildGoogleMapsDirectionsUrl } from "@/lib/geo";
@@ -62,13 +63,48 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
     lat: number;
     lng: number;
   } | null>(null);
+  const [detectedArea, setDetectedArea] = useState<string | null>(null);
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EmergencySuccessResponse | null>(null);
 
+  const cleanPhone = phoneRaw.replace(/^\((.*)\)$/, "$1").trim();
+
+  async function reverseGeocodeArea(lat: number, lng: number) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        display_name?: string;
+        address?: {
+          suburb?: string;
+          neighbourhood?: string;
+          road?: string;
+          city?: string;
+          town?: string;
+        };
+      };
+      const parts = [
+        data.address?.road,
+        data.address?.neighbourhood || data.address?.suburb,
+        data.address?.city || data.address?.town,
+      ].filter(Boolean);
+      setDetectedArea(
+        parts.length > 0 ? parts.join(", ") : data.display_name ?? null
+      );
+    } catch {
+      // ignore geocode failures
+    }
+  }
+
   useEffect(() => {
-    void requestLocation();
+    void requestLocation().then((loc) => {
+      if (loc) void reverseGeocodeArea(loc.lat, loc.lng);
+    });
   }, [requestLocation]);
 
   const effectiveCoords = pickedLocation ?? coords;
@@ -78,6 +114,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
     const detected = await requestLocation();
     if (detected) {
       setPickedLocation({ lat: detected.lat, lng: detected.lng });
+      void reverseGeocodeArea(detected.lat, detected.lng);
     } else if (!pickedLocation) {
       setPickedLocation({ lat: 26.2183, lng: 78.1828 });
     }
@@ -132,10 +169,13 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-4">
+        <BackButton fallbackHref="/" />
+      </div>
       {/* Top Emergency Header */}
-      <div className="rounded-2xl border border-red-200 bg-gradient-to-br from-rose-50 via-white to-white dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900 p-6 text-center shadow-sm sm:p-10">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#E04F5F]">
+      <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50 via-white to-white dark:border-rose-500/20 dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900 p-6 text-center shadow-sm sm:p-10">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
           <AlertCircle className="h-4 w-4" />
           24/7 Emergency Bed Assistance
         </span>
@@ -153,14 +193,14 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
           {telHref ? (
             <a
               href={telHref}
-              className="flex items-center justify-center gap-3 rounded-2xl bg-[#E04F5F] px-6 py-5 text-lg font-bold text-white shadow-md transition hover:bg-[#C83E4D]"
+              className="flex items-center justify-center gap-3 rounded-2xl bg-rose-500/85 px-6 py-5 text-lg font-bold text-white shadow-md transition hover:bg-rose-600/85 dark:bg-rose-500/75 dark:hover:bg-rose-500/90"
             >
               <Phone className="h-6 w-6" />
-              <span>Call Now{phoneRaw ? ` (${phoneRaw})` : ""}</span>
+              <span>Call Now{cleanPhone ? ` (${cleanPhone})` : ""}</span>
             </a>
           ) : (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-red-200 bg-red-50 px-6 py-5 text-center">
-              <span className="flex items-center gap-2 text-base font-bold text-[#E04F5F]">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-6 py-5 text-center dark:border-rose-500/30 dark:bg-rose-950/30">
+              <span className="flex items-center gap-2 text-base font-bold text-rose-600 dark:text-rose-300">
                 <Phone className="h-5 w-5" />
                 Call Now
               </span>
@@ -175,7 +215,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
               href={whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 rounded-2xl bg-[#1E9E5A] px-6 py-5 text-lg font-bold text-white shadow-md transition hover:bg-[#18854B]"
+              className="flex items-center justify-center gap-3 rounded-2xl bg-emerald-600/80 px-6 py-5 text-lg font-bold text-white shadow-md transition hover:bg-emerald-600/95 dark:bg-emerald-600/70 dark:hover:bg-emerald-600/90"
             >
               <MessageCircle className="h-6 w-6" />
               <span>WhatsApp Us</span>
@@ -197,7 +237,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
         <div className="mt-5 flex justify-center">
           <a
             href="tel:108"
-            className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-white dark:bg-slate-900 px-5 py-2.5 text-sm font-bold text-[#E04F5F] shadow-xs transition hover:bg-red-50"
+            className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-5 py-2.5 text-sm font-bold text-[#E04F5F] shadow-xs transition hover:bg-red-50"
           >
             <Ambulance className="h-4 w-4" />
             Call 108 (Ambulance)
@@ -206,7 +246,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
       </div>
 
       {/* Online Auto-Route Form */}
-      <section className="mt-8 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm sm:p-8">
+      <section className="mt-8 rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-sm sm:p-8">
         <h2 className="text-xl font-bold text-[#0F172A] dark:text-slate-100">
           Or request the nearest bed online
         </h2>
@@ -233,7 +273,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
               {result.booking.id}
             </p>
             {result.booking.admissionCode ? (
-              <p className="mt-2 inline-block rounded-lg bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 ring-1 ring-purple-200">
+              <p className="mt-2 inline-block rounded-lg bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 ring-1 ring-purple-200">
                 Admission Code:{" "}
                 <span className="font-mono font-bold text-[#7C3AED] dark:text-purple-400">
                   {result.booking.admissionCode}
@@ -257,14 +297,14 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl px-4 py-2.5 text-sm font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
               >
                 Open Directions
                 <ExternalLink className="h-4 w-4" />
               </a>
               <Link
                 href={`/hospitals/${result.hospital.id}`}
-                className="inline-flex items-center rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="inline-flex items-center rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl px-4 py-2.5 text-sm font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 View Hospital Status
               </Link>
@@ -298,7 +338,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Full name"
-                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
 
@@ -319,7 +359,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
             </div>
@@ -337,10 +377,10 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                   required
                   value={bedTypeId}
                   onChange={(e) => setBedTypeId(e.target.value)}
-                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none"
                 >
                   {bedTypes.map((bt) => (
-                    <option key={bt.id} value={bt.id}>
+                    <option key={bt.id} value={bt.id} className="dark:bg-slate-900 dark:text-slate-100">
                       {bt.name}
                     </option>
                   ))}
@@ -396,10 +436,18 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                 <MapPinPicker
                   lat={effectiveCoords?.lat ?? 26.2183}
                   lng={effectiveCoords?.lng ?? 78.1828}
-                  markerLabel="You"
-                  heightClass="h-56"
-                  onChange={(lat, lng) => setPickedLocation({ lat, lng })}
+                  zoom={15}
+                  heightClass="h-60"
+                  onChange={(lat, lng) => {
+                    setPickedLocation({ lat, lng });
+                    void reverseGeocodeArea(lat, lng);
+                  }}
                 />
+                {detectedArea ? (
+                  <p className="text-xs font-medium text-violet-700 dark:text-violet-300">
+                    Area: {detectedArea}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
@@ -416,14 +464,14 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Brief condition or ambulance ETA..."
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E04F5F] px-6 py-4 text-base font-bold text-white shadow-sm transition hover:bg-[#C83E4D] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500/85 px-6 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-600/85 disabled:opacity-60 dark:bg-rose-500/75 dark:hover:bg-rose-500/90"
             >
               {submitting ? (
                 <>

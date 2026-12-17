@@ -14,12 +14,19 @@ export async function GET() {
 
     const { hospital } = scope;
 
-    // Private hospitals only see paid bookings, EXCEPT emergency bookings which are visible immediately.
+    // Private hospitals see paid bookings, UTR-submitted (pending_verification) bookings, and emergency bookings.
     const whereClause =
       hospital.type === "private"
         ? {
             hospitalId: hospital.id,
-            OR: [{ isEmergency: true }, { payment: { status: "paid" as const } }],
+            OR: [
+              { isEmergency: true },
+              {
+                payment: {
+                  status: { in: ["paid" as const, "pending_verification" as const] },
+                },
+              },
+            ],
           }
         : { hospitalId: hospital.id };
 
@@ -67,6 +74,7 @@ export async function GET() {
           select: {
             status: true,
             amountPaise: true,
+            utr_number: true,
             paidAt: true,
           },
         },
@@ -131,6 +139,7 @@ export async function GET() {
             ? {
                 status: b.payment.status,
                 amountPaise: b.payment.amountPaise,
+                utrNumber: b.payment.utr_number,
                 paidAt: b.payment.paidAt ? b.payment.paidAt.toISOString() : null,
               }
             : null,
@@ -138,7 +147,7 @@ export async function GET() {
             id: d.id,
             docType: d.doc_type,
             fileName: d.file_name,
-            fileUrl: d.file_url,
+            fileUrl: `/api/documents/${d.id}`,
             uploadedAt: d.uploaded_at.toISOString(),
           })),
           createdAt: b.createdAt.toISOString(),

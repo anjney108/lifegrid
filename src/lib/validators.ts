@@ -141,6 +141,18 @@ export const adminPolicyUpdateSchema = z.object({
   body: z.string().trim().min(10).max(50000),
 });
 
+export const adminGlobalFeesSchema = z.object({
+  bedPricing: z
+    .array(
+      z.object({
+        bedTypeId: z.coerce.number().int().positive(),
+        bookingFee: z.coerce.number().min(0).max(100000),
+        commissionPercent: z.coerce.number().min(0).max(100),
+      })
+    )
+    .min(1, "At least one bed type pricing entry is required"),
+});
+
 export const createOrderSchema = z.object({
   bookingId: z.string().uuid("Valid booking ID is required"),
   purpose: z.enum(["booking_advance", "final_bill"]).default("booking_advance"),

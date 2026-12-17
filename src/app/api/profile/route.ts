@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { toNumber } from "@/lib/geo";
+import { getUserMedicalRecords } from "@/lib/medical-records";
 import { prisma } from "@/lib/prisma";
 import { requireSessionUser } from "@/lib/session";
 import { updateProfileSchema } from "@/lib/validators";
@@ -11,7 +12,7 @@ export async function GET() {
     const auth = await requireSessionUser(["patient", "hospital", "admin"]);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const [profile, bookings] = await Promise.all([
+    const [profile, bookings, medicalRecords] = await Promise.all([
       prisma.user.findUnique({
         where: { id: auth.user.id },
         select: {
@@ -72,6 +73,7 @@ export async function GET() {
           },
         },
       }),
+      getUserMedicalRecords(auth.user.id),
     ]);
 
     if (!profile) {
@@ -116,10 +118,18 @@ export async function GET() {
             id: d.id,
             docType: d.doc_type,
             fileName: d.file_name,
-            fileUrl: d.file_url,
+            fileUrl: `/api/documents/${d.id}`,
             uploadedAt: d.uploaded_at.toISOString(),
           })),
           createdAt: b.createdAt.toISOString(),
+        })),
+        medicalRecords: medicalRecords.map((r) => ({
+          id: r.id,
+          title: r.title,
+          notes: r.notes,
+          fileName: r.fileName,
+          fileUrl: r.fileUrl ? `/api/profile/records/${r.id}` : null,
+          createdAt: r.createdAt,
         })),
       },
       200

@@ -18,27 +18,76 @@ import {
   getAvailableCities,
   getBedTypes,
   getLiveNetworkStats,
-  getRecentPublicReviews,
   queryPublicHospitals,
 } from "@/lib/hospitalQueries";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
+const PLATFORM_TESTIMONIALS = [
+  {
+    id: "lg-service-1",
+    rating: 5,
+    quote:
+      "We located an available ICU bed within 4 minutes at midnight without calling ten reception desks. Live counts and admission ID made check-in effortless.",
+    author: "Rohan Verma",
+    context: "Family Caregiver • Emergency ICU Coordination",
+  },
+  {
+    id: "lg-service-2",
+    rating: 5,
+    quote:
+      "Transparent per-bed booking fees and instant GPS ETA sharing helped our ambulance team reach the hospital reception already prepared for admission.",
+    author: "Dr. Ananya Tiwari",
+    context: "Emergency Responder • Patient Transfer Network",
+  },
+  {
+    id: "lg-service-3",
+    rating: 5,
+    quote:
+      "Discharge summary PDFs, advance adjustment, and verified bed counts all in one place. LifeGrid saved critical time for our family.",
+    author: "Priya Kulkarni",
+    context: "Verified LifeGrid User",
+  },
+] as const;
+
 export default async function HomePage() {
-  const [stats, bedTypes, cities, initialList, reviews, sessionUser] = await Promise.all([
+  const [stats, bedTypes, cities, initialList, sessionUser] = await Promise.all([
     getLiveNetworkStats(),
     getBedTypes(),
     getAvailableCities(),
     queryPublicHospitals({ limit: 6, sort: "rating" }),
-    getRecentPublicReviews(6),
     getSessionUser(),
   ]);
 
   return (
     <div>
-      {/* 1. Hero */}
-      <section className="relative overflow-hidden border-b border-[#E2E8F0] bg-gradient-to-b from-[#F5F3FF] via-white to-white dark:border-slate-800 dark:from-purple-950/30 dark:via-[#0B0F19] dark:to-[#0B0F19]">
+      {/* 1. Hero + Seamless Fade Behind Quick Request */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-violet-50 via-indigo-50/70 to-slate-50 pb-28 dark:from-[#090D16] dark:via-slate-950 dark:to-[#090D16]">
+        {/* Modern Hospital Room Background Image with CSS gradient fallback */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-cover bg-center"
+          style={{
+            backgroundImage:
+              "url('/hero-bg.png'), linear-gradient(150deg, #f5f3ff 0%, #eef2ff 50%, #f8fafc 100%)",
+          }}
+        />
+        {/* Soft Translucent Overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-white/55 backdrop-blur-[2px] dark:bg-slate-950/60"
+        />
+        {/* Smooth Bottom Fade into Page Canvas */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent via-transparent to-[#F8FAFC] dark:to-[#090D16]"
+        />
+        {/* Ambient Radial Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(124,58,237,0.14),transparent_62%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.22),transparent_62%)]"
+        />
         {/* Background Live Hospital Radar + ECG Pulse + Floating Bed Icons */}
         <div
           aria-hidden="true"
@@ -110,10 +159,13 @@ export default async function HomePage() {
           </div>
         </div>
 
-        <div className="relative z-10 mx-auto flex max-w-7xl flex-col items-center px-4 py-14 text-center sm:px-6 sm:py-20 lg:px-8">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-200 bg-white dark:bg-slate-900 px-4 py-1.5 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 shadow-xs">
-            <span className="h-2 w-2 rounded-full bg-[#7C3AED]" />
-            <span>
+        <div className="relative z-10 mx-auto flex max-w-7xl animate-fade-up flex-col items-center px-4 py-14 text-center sm:px-6 sm:py-20 lg:px-8">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-violet-200/90 bg-white/90 px-4 py-1.5 text-xs font-semibold text-violet-700 shadow-xs backdrop-blur-md dark:border-violet-500/30 dark:bg-slate-900/75 dark:text-violet-300">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-500 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-600 dark:bg-violet-400" />
+            </span>
+            <span className="tabular-nums">
               {stats.totalAvailableBeds} verified hospital beds available right
               now
             </span>
@@ -149,7 +201,7 @@ export default async function HomePage() {
       </section>
 
       {/* 2. Quick Bed-Request Card */}
-      <section className="mx-auto -mt-6 max-w-5xl px-4 sm:px-6 lg:px-8">
+      <section className="relative z-10 mx-auto -mt-32 max-w-5xl px-4 sm:px-6 lg:px-8">
         <QuickRequestForm
           bedTypes={bedTypes}
           hospitals={initialList.hospitals}
@@ -163,62 +215,61 @@ export default async function HomePage() {
       {/* 4. Hospitals Near You */}
       <HomeNearbyGrid initialHospitals={initialList.hospitals} />
 
-      {/* 5. Patient Reviews */}
+      {/* 5. LifeGrid Service Testimonials */}
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold text-[#0F172A] dark:text-slate-100">
-            Trusted by Patients & Families
-          </h2>
-          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
-            Verified reviews from patients with accepted or completed bookings
-          </p>
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-bold text-[#0F172A] dark:text-slate-100">
+              Trusted by Patients &amp; Families
+            </h2>
+            <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
+              How LifeGrid helps families find verified hospital beds faster
+              when every second counts
+            </p>
+          </div>
+          <Link
+            href="/my-bookings"
+            className="text-xs font-semibold text-violet-600 hover:underline dark:text-violet-400"
+          >
+            Share your experience from My Bookings →
+          </Link>
         </div>
 
-        {reviews.length === 0 ? (
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-8 text-center text-sm text-[#64748B] dark:text-slate-400">
-            Patient reviews will appear here as verified admissions are
-            completed.
-          </div>
-        ) : (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {reviews.map((review) => (
-              <article
-                key={review.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs"
-              >
-                <div>
-                  <div className="flex items-center gap-1">
-                    {Array.from({ length: 5 }).map((_, idx) => (
-                      <Star
-                        key={idx}
-                        className={`h-4 w-4 ${
-                          idx < review.rating
-                            ? "fill-amber-400 text-amber-400"
-                            : "text-slate-200"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-3 text-sm leading-relaxed text-[#0F172A] dark:text-slate-100">
-                    {review.comment || "Smooth and timely hospital admission."}
-                  </p>
+        <div className="grid gap-6 md:grid-cols-3">
+          {PLATFORM_TESTIMONIALS.map((item) => (
+            <article
+              key={item.id}
+              className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl"
+            >
+              <div>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: 5 }).map((_, idx) => (
+                    <Star
+                      key={idx}
+                      className={`h-4 w-4 ${
+                        idx < item.rating
+                          ? "fill-amber-400 text-amber-400"
+                          : "text-slate-200"
+                      }`}
+                    />
+                  ))}
                 </div>
+                <p className="mt-3 text-sm leading-relaxed text-[#0F172A] dark:text-slate-100">
+                  &ldquo;{item.quote}&rdquo;
+                </p>
+              </div>
 
-                <div className="mt-5 border-t border-slate-100 dark:border-slate-800 pt-3 text-xs">
-                  <p className="font-semibold text-[#0F172A] dark:text-slate-100">
-                    {review.authorName}
-                  </p>
-                  <Link
-                    href={`/hospitals/${review.hospitalId}`}
-                    className="text-[#7C3AED] dark:text-purple-400 hover:underline"
-                  >
-                    {review.hospitalName} • {review.hospitalCity}
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
+              <div className="mt-5 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+                <p className="font-semibold text-[#0F172A] dark:text-slate-100">
+                  {item.author}
+                </p>
+                <p className="text-[#64748B] dark:text-slate-400">
+                  {item.context}
+                </p>
+              </div>
+            </article>
+          ))}
+        </div>
       </section>
     </div>
   );

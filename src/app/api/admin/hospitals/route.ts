@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
 import { hashPassword } from "@/lib/auth";
 import { toNumber } from "@/lib/geo";
+import { getGlobalBedPricing } from "@/lib/globalPricing";
 import { prisma } from "@/lib/prisma";
 import { requireSessionUser } from "@/lib/session";
 import { createHospitalAdminSchema } from "@/lib/validators";
@@ -24,6 +25,7 @@ export async function GET() {
         city: true,
         state: true,
         bookingFee: true,
+        imageUrl: true,
         rating: true,
         totalReviews: true,
         isVerified: true,
@@ -62,6 +64,7 @@ export async function GET() {
           city: h.city,
           state: h.state,
           bookingFee: h.bookingFee,
+          imageUrl: h.imageUrl,
           rating: toNumber(h.rating),
           totalReviews: h.totalReviews,
           isVerified: h.isVerified,
@@ -115,12 +118,27 @@ export async function POST(req: NextRequest) {
     }
 
     const passwordHash = await hashPassword(d.operatorPassword);
-    const bedTypes = await prisma.bedType.findMany({
-      orderBy: { displayOrder: "asc" },
-      select: { id: true },
-    });
+    const [bedTypes, globalBedPricing] = await Promise.all([
+      prisma.bedType.findMany({
+        orderBy: { displayOrder: "asc" },
+        select: { id: true, slug: true },
+      }),
+      getGlobalBedPricing(),
+    ]);
+    const pricingByBedId = new Map(
+      globalBedPricing.map((item) => [item.bedTypeId, item])
+    );
 
-    const effectiveFee = d.type === "government" ? 0 : d.bookingFee;
+    const emergencyDefaultFee =
+      globalBedPricing.find((item) => item.slug === "emergency")?.bookingFee ??
+      globalBedPricing[0]?.bookingFee ??
+      0;
+    const effectiveFee =
+      d.type === "government"
+        ? 0
+        : d.bookingFee > 0
+          ? d.bookingFee
+          : Math.round(emergencyDefaultFee);
 
     const created = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -159,14 +177,25 @@ export async function POST(req: NextRequest) {
 
       if (bedTypes.length > 0) {
         await tx.hospitalBed.createMany({
-          data: bedTypes.map((bt) => ({
-            hospitalId: hospital.id,
-            bedTypeId: bt.id,
-            totalBeds: 0,
-            availableBeds: 0,
-            booking_fee: effectiveFee,
-            commission_percent: 0,
-          })),
+          data: bedTypes.map((bt) => {
+            const globalEntry = pricingByBedId.get(bt.id);
+            const bedFee =
+              d.type === "government"
+                ? 0
+                : globalEntry?.bookingFee ?? effectiveFee;
+            const bedCommission =
+              d.type === "government"
+                ? 0
+                : globalEntry?.commissionPercent ?? 0;
+            return {
+              hospitalId: hospital.id,
+              bedTypeId: bt.id,
+              totalBeds: 0,
+              availableBeds: 0,
+              booking_fee: bedFee,
+              commission_percent: bedCommission,
+            };
+          }),
         });
       }
 

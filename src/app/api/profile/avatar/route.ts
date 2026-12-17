@@ -1,7 +1,6 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import type { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api";
+import { storeUploadedFile } from "@/lib/blobStorage";
 import { prisma } from "@/lib/prisma";
 import { requireSessionUser } from "@/lib/session";
 
@@ -12,42 +11,6 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
 };
-
-async function storeAvatarImage(
-  userId: string,
-  mimeType: string,
-  ext: string,
-  buffer: Buffer
-): Promise<string> {
-  const fileName = `${userId}-${Date.now()}.${ext}`;
-
-  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-  if (blobToken) {
-    const res = await fetch(
-      `https://blob.vercel-storage.com/avatars/${encodeURIComponent(fileName)}`,
-      {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${blobToken}`,
-          "content-type": mimeType,
-          "x-add-random-suffix": "0",
-        },
-        body: new Uint8Array(buffer),
-      }
-    );
-    if (!res.ok) {
-      throw new Error("Blob upload failed");
-    }
-    const data = (await res.json()) as { url?: string };
-    if (!data.url) throw new Error("Blob URL missing");
-    return data.url;
-  }
-
-  const uploadDir = path.join(process.cwd(), "public", "uploads", "avatars");
-  await fs.mkdir(uploadDir, { recursive: true });
-  await fs.writeFile(path.join(uploadDir, fileName), buffer);
-  return `/uploads/avatars/${fileName}`;
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -70,13 +33,15 @@ export async function POST(req: NextRequest) {
       return jsonError("Image must be 2 MB or smaller", 400);
     }
 
+    const fileName = `${auth.user.id}-${Date.now()}.${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
-    const avatarUrl = await storeAvatarImage(
-      auth.user.id,
-      file.type,
-      ext,
-      buffer
-    );
+    const avatarUrl = await storeUploadedFile({
+      folder: "avatars",
+      fileName,
+      buffer,
+      contentType: file.type,
+      localRoutePrefix: "/api/uploads/avatars",
+    });
 
     await prisma.user.update({
       where: { id: auth.user.id },

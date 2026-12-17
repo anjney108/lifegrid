@@ -87,8 +87,7 @@ export async function POST(req: NextRequest) {
         select: { booking_fee: true },
       });
 
-      const bedFeeInr = hospitalBed ? toNumber(hospitalBed.booking_fee, 0) : 0;
-      const feeInr = bedFeeInr > 0 ? bedFeeInr : booking.hospital.bookingFee;
+      const feeInr = hospitalBed ? toNumber(hospitalBed.booking_fee, 0) : 0;
 
       if (feeInr <= 0) {
         return jsonError("No advance booking fee is configured for this bed", 400);

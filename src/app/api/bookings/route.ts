@@ -102,11 +102,7 @@ export async function POST(req: NextRequest) {
 
     const isPrivate = hospital.type === "private";
     const bedFee = toNumber(bedRow.booking_fee);
-    const effectiveFee = isPrivate
-      ? bedFee > 0
-        ? bedFee
-        : hospital.bookingFee
-      : 0;
+    const effectiveFee = isPrivate ? bedFee : 0;
     const requiresPayment = isPrivate && effectiveFee > 0;
 
     const booking = await prisma.booking.create({
@@ -153,16 +149,16 @@ export async function POST(req: NextRequest) {
           message: `Your ${bedRow.bedType.name} bed request at ${hospital.name} has been sent.`,
         },
       });
-
-      await publishBookingUpdate({
-        bookingId: booking.id,
-        hospitalId: hospital.id,
-        patientId: auth.user.id,
-        status: booking.status,
-        isEmergency: false,
-        updatedAt: booking.createdAt.toISOString(),
-      });
     }
+
+    await publishBookingUpdate({
+      bookingId: booking.id,
+      hospitalId: hospital.id,
+      patientId: auth.user.id,
+      status: booking.status,
+      isEmergency: false,
+      updatedAt: booking.createdAt.toISOString(),
+    });
 
     return jsonOk(
       {

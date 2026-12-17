@@ -50,7 +50,7 @@ export function ContactForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm sm:p-8"
+      className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-sm sm:p-8"
     >
       {error ? (
         <div
@@ -84,7 +84,7 @@ export function ContactForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Full name"
-            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
@@ -102,7 +102,7 @@ export function ContactForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
@@ -119,7 +119,7 @@ export function ContactForm() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+91 98765 43210"
-            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
@@ -136,7 +136,7 @@ export function ContactForm() {
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Hospital onboarding / Support"
-            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
 
@@ -155,7 +155,7 @@ export function ContactForm() {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Tell us how we can help..."
-            className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
       </div>
@@ -163,7 +163,7 @@ export function ContactForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
+        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
       >
         {submitting ? (
           <>

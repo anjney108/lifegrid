@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import {
   AlertCircle,
@@ -14,11 +15,14 @@ import {
   Navigation,
   Phone,
   QrCode,
+  RefreshCw,
+  RotateCcw,
   Star,
   X,
   XCircle,
 } from "lucide-react";
 import { LiveDot } from "@/components/hospital/LiveDot";
+import { BackButton } from "@/components/layout/BackButton";
 import { LogoutButton } from "@/components/layout/LogoutButton";
 import { brand } from "@/config/brand";
 import { useLiveBeds } from "@/hooks/useLiveBeds";
@@ -120,6 +124,8 @@ export interface PatientBookingItem {
     uploadedAt: string;
   }>;
   hasReviewedHospital: boolean;
+  refundStatus?: "pending" | "approved" | "rejected" | null;
+  refundReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -180,6 +186,9 @@ export function MyBookingsClient({
   user: { id: string; name: string; email: string };
   initialBookings: PatientBookingItem[];
 }) {
+  const searchParams = useSearchParams();
+  const autoOpenedPayRef = useRef(false);
+
   const [bookings, setBookings] =
     useState<PatientBookingItem[]>(initialBookings);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -187,6 +196,12 @@ export function MyBookingsClient({
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!message || message.type !== "success") return;
+    const t = window.setTimeout(() => setMessage(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [message]);
 
   const [reviewTarget, setReviewTarget] = useState<PatientBookingItem | null>(
     null
@@ -337,10 +352,10 @@ export function MyBookingsClient({
     }
   }
 
-  async function handleCheckout(
+  const handleCheckout = useCallback(async (
     b: PatientBookingItem,
     purpose: "booking_advance" | "final_bill"
-  ) {
+  ) => {
     setBusyId(b.id);
     setMessage(null);
     try {
@@ -493,7 +508,25 @@ export function MyBookingsClient({
     } finally {
       setBusyId(null);
     }
-  }
+  }, [refreshBookings, user.email]);
+
+  useEffect(() => {
+    const payId = searchParams.get("pay");
+    if (!payId || autoOpenedPayRef.current) return;
+    const target = bookings.find((b) => b.id === payId);
+    if (
+      target &&
+      target.advanceFeeDue > 0 &&
+      target.payment?.status !== "paid" &&
+      target.payment?.status !== "pending_verification" &&
+      target.status !== "cancelled" &&
+      target.status !== "rejected" &&
+      target.status !== "expired"
+    ) {
+      autoOpenedPayRef.current = true;
+      void handleCheckout(target, "booking_advance");
+    }
+  }, [searchParams, bookings, handleCheckout]);
 
   async function handleConfirmDemoPayment(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -577,23 +610,60 @@ export function MyBookingsClient({
     }
   }
 
+  async function handleRequestRefund(booking: PatientBookingItem) {
+    setBusyId(booking.id);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/bookings/${booking.id}/refund-request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: `Booking ${booking.status} at ${booking.hospital.name}`,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMessage({
+          type: "error",
+          text: data.error ?? "Unable to submit refund request.",
+        });
+        return;
+      }
+      setMessage({
+        type: "success",
+        text: "Refund request submitted. Admin will review it shortly.",
+      });
+      await refreshBookings();
+    } catch {
+      setMessage({
+        type: "error",
+        text: "Network error submitting refund request.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-      <header className="border-b border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D16]">
+      <header className="border-b border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl shadow-xs">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-xl font-bold text-[#0F172A] dark:text-slate-100">My Bookings</h1>
-              <LiveDot connected={connected} />
+          <div className="flex items-center gap-3">
+            <BackButton fallbackHref="/hospitals" />
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-xl font-bold text-[#0F172A] dark:text-slate-100">My Bookings</h1>
+                <LiveDot connected={connected} />
+              </div>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                {user.name} ({user.email})
+              </p>
             </div>
-            <p className="text-xs text-[#64748B] dark:text-slate-400">
-              {user.name} ({user.email})
-            </p>
           </div>
           <div className="flex items-center gap-2.5">
             <Link
               href="/hospitals"
-              className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9]"
+              className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
             >
               Find Hospitals
             </Link>
@@ -606,13 +676,21 @@ export function MyBookingsClient({
         {message ? (
           <div
             role={message.type === "error" ? "alert" : "status"}
-            className={`rounded-xl border px-4 py-3 text-sm ${
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
               message.type === "success"
-                ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:text-purple-400"
-                : "border-red-200 bg-red-50 text-[#E04F5F]"
+                ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:border-violet-800 dark:bg-violet-950/80 dark:text-violet-200"
+                : "border-rose-200 bg-rose-50 text-[#E04F5F] dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-200"
             }`}
           >
-            {message.text}
+            <span>{message.text}</span>
+            <button
+              type="button"
+              onClick={() => setMessage(null)}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg px-1.5 py-0.5 text-base font-semibold leading-none opacity-75 transition hover:opacity-100"
+            >
+              ×
+            </button>
           </div>
         ) : null}
 
@@ -637,8 +715,8 @@ export function MyBookingsClient({
               onClick={() => setLocationConsent((prev) => !prev)}
               className={`shrink-0 rounded-xl px-4 py-2 text-xs font-semibold transition ${
                 locationConsent
-                  ? "bg-[#7C3AED] text-white"
-                  : "bg-[#7C3AED] text-white hover:bg-[#6D28D9]"
+                  ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
+                  : "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20 hover:bg-[#6D28D9]"
               }`}
             >
               {locationConsent
@@ -649,7 +727,7 @@ export function MyBookingsClient({
         ) : null}
 
         {bookings.length === 0 ? (
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center">
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-10 text-center">
             <Building2 className="mx-auto h-10 w-10 text-[#7C3AED] dark:text-purple-400" />
             <h2 className="mt-3 text-lg font-bold text-[#0F172A] dark:text-slate-100">
               No bed requests yet
@@ -660,7 +738,7 @@ export function MyBookingsClient({
             </p>
             <Link
               href="/hospitals"
-              className="mt-5 inline-block rounded-xl bg-[#7C3AED] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#6D28D9]"
+              className="mt-5 inline-block rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
             >
               Browse Hospitals
             </Link>
@@ -689,6 +767,14 @@ export function MyBookingsClient({
                 b.status === "pending" ||
                 b.status === "accepted" ||
                 b.status === "arrived";
+              const canRequestRefund =
+                b.payment?.status === "paid" &&
+                (b.status === "expired" ||
+                  b.status === "rejected" ||
+                  b.status === "cancelled") &&
+                !b.refundStatus;
+              const canRetryNearby =
+                b.status === "expired" || b.status === "rejected";
               const canReview =
                 !b.hasReviewedHospital &&
                 (b.status === "accepted" ||
@@ -699,7 +785,7 @@ export function MyBookingsClient({
               return (
                 <article
                   key={b.id}
-                  className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs sm:p-6"
+                  className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs sm:p-6"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -795,7 +881,7 @@ export function MyBookingsClient({
                           key={step}
                           className={`rounded-lg border px-2 py-1.5 capitalize ${
                             idx <= timelineIdx
-                              ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                              ? "border-[#7C3AED] bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                               : "border-slate-200 bg-slate-100 text-[#64748B] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
@@ -811,7 +897,7 @@ export function MyBookingsClient({
 
                   {/* Billing & Discharge PDF */}
                   {b.finalBillAmount !== null || b.documents.length > 0 ? (
-                    <div className="mt-4 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 text-xs">
+                    <div className="mt-4 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-slate-950 p-3.5 text-xs">
                       {b.finalBillAmount !== null ? (
                         <div className="flex flex-wrap gap-4 text-[#0F172A] dark:text-slate-100">
                           <span>
@@ -878,7 +964,7 @@ export function MyBookingsClient({
                           onClick={() =>
                             void handleCheckout(b, "booking_advance")
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-50"
                         >
                           <CreditCard className="h-3.5 w-3.5" />
                           Pay Advance (₹{b.advanceFeeDue})
@@ -898,7 +984,7 @@ export function MyBookingsClient({
                           onClick={() =>
                             void handleCheckout(b, "final_bill")
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-50"
                         >
                           <CreditCard className="h-3.5 w-3.5" />
                           Pay Final Bill (₹{b.patientDue.toFixed(2)})
@@ -918,6 +1004,47 @@ export function MyBookingsClient({
                           <Star className="h-3.5 w-3.5" />
                           Leave Review
                         </button>
+                      ) : null}
+
+                      {b.refundStatus === "pending" ? (
+                        <span className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800">
+                          Refund Requested (Pending Admin)
+                        </span>
+                      ) : b.refundStatus === "approved" ||
+                        b.payment?.status === "refunded" ? (
+                        <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800">
+                          Refund Approved
+                        </span>
+                      ) : b.refundStatus === "rejected" ? (
+                        <span className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-[#E04F5F] ring-1 ring-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800">
+                          Refund Declined
+                        </span>
+                      ) : null}
+
+                      {canRequestRefund ? (
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => void handleRequestRefund(b)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/60"
+                        >
+                          {busyId === b.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          )}
+                          Request Refund (₹{Math.round((b.payment?.amountPaise ?? 0) / 100)})
+                        </button>
+                      ) : null}
+
+                      {canRetryNearby ? (
+                        <Link
+                          href={`/hospitals?city=${encodeURIComponent(b.hospital.city)}&bedType=${encodeURIComponent(b.bedType.slug)}&availableOnly=true`}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 hover:from-violet-700 hover:to-indigo-700"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Retry Nearby Hospital
+                        </Link>
                       ) : null}
 
                       {canCancel ? (
@@ -949,7 +1076,7 @@ export function MyBookingsClient({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleSubmitReview}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xl"
           >
             <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
               Review {reviewTarget.hospital.name}
@@ -971,7 +1098,7 @@ export function MyBookingsClient({
                     className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${
                       rating === n
                         ? "border-[#7C3AED] bg-[#F5F3FF] dark:bg-purple-950/40 text-[#7C3AED] dark:text-purple-400"
-                        : "border-[#E2E8F0] dark:border-slate-800 text-[#64748B] dark:text-slate-400"
+                        : "border-slate-200/80 dark:border-white/10 text-[#64748B] dark:text-slate-400"
                     }`}
                   >
                     {n} ★
@@ -993,7 +1120,7 @@ export function MyBookingsClient({
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="Cleanliness, admission speed, staff care..."
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 p-3 text-sm focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 p-3 text-sm focus:border-[#7C3AED] focus:outline-none"
               />
             </div>
 
@@ -1001,14 +1128,14 @@ export function MyBookingsClient({
               <button
                 type="button"
                 onClick={() => setReviewTarget(null)}
-                className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
+                className="rounded-xl border border-slate-200/80 dark:border-white/10 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingReview}
-                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+                className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
               >
                 {submittingReview ? "Submitting..." : "Submit Review"}
               </button>
@@ -1022,7 +1149,7 @@ export function MyBookingsClient({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleConfirmDemoPayment}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1050,13 +1177,13 @@ export function MyBookingsClient({
               </button>
             </div>
 
-            <div className="mt-4 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-center">
+            <div className="mt-4 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-slate-950 p-4 text-center">
               <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">Amount Payable</p>
-              <p className="mt-0.5 text-2xl font-extrabold text-[#7C3AED] dark:text-purple-400">
+              <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-[#7C3AED] dark:text-purple-400">
                 ₹{demoCheckout.amount.toFixed(2)}
               </p>
 
-              <div className="mx-auto mt-3 inline-block rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 shadow-xs">
+              <div className="mx-auto mt-3 inline-block rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-2.5 shadow-xs">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={demoCheckout.qrDataUrl}
@@ -1105,7 +1232,7 @@ export function MyBookingsClient({
                   setDemoError(null);
                 }}
                 placeholder="Enter 12-digit UTR after paying"
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2 font-mono text-sm focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2 font-mono text-sm focus:border-[#7C3AED] focus:outline-none"
               />
               <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">
                 After scanning and paying via UPI, enter your 12-digit UTR for
@@ -1126,14 +1253,14 @@ export function MyBookingsClient({
               <button
                 type="button"
                 onClick={() => setDemoCheckout(null)}
-                className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
+                className="rounded-xl border border-slate-200/80 dark:border-white/10 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={verifyingDemo || utrNumber.trim().length !== 12}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
               >
                 {verifyingDemo ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

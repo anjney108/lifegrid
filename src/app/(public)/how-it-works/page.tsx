@@ -100,7 +100,7 @@ export default function HowItWorksPage() {
           </Link>
           <Link
             href="/emergency"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#E04F5F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#C83E4D]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/85 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-600/85 dark:bg-rose-500/75 dark:hover:bg-rose-500/90"
           >
             <AlertCircle className="h-4 w-4" />
             Emergency Desk

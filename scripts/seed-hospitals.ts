@@ -20,9 +20,19 @@ interface SeedHospitalSpec {
   bookingFee: number;
   rating: number;
   totalReviews: number;
+  imageUrl?: string;
   description: string;
   beds: Record<"emergency" | "icu" | "oxygen" | "ventilator" | "general", { total: number; available: number }>;
 }
+
+const HOSPITAL_IMAGES = [
+  "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1538108149393-fbbd81895907?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1579684385127-1ef15d508118?auto=format&fit=crop&w=1200&q=80",
+];
 
 const GWALIOR_HOSPITALS: SeedHospitalSpec[] = [
   {
@@ -439,6 +449,251 @@ const GWALIOR_HOSPITALS: SeedHospitalSpec[] = [
       general: { total: 90, available: 28 },
     },
   },
+  // Bhind
+  {
+    name: "District Hospital Bhind",
+    type: "government",
+    registrationNumber: "MP-BHD-GOV-001",
+    phone: "+91 7534 232100",
+    address: "Hospital Road, Bhind",
+    city: "Bhind",
+    state: "Madhya Pradesh",
+    pincode: "477001",
+    latitude: 26.5647,
+    longitude: 78.7873,
+    bookingFee: 0,
+    rating: 4.1,
+    totalReviews: 74,
+    imageUrl: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
+    description: "Primary district government hospital serving Bhind with 24/7 trauma, oxygen, and ICU beds.",
+    beds: {
+      emergency: { total: 22, available: 7 },
+      icu: { total: 18, available: 4 },
+      oxygen: { total: 65, available: 20 },
+      ventilator: { total: 8, available: 2 },
+      general: { total: 180, available: 52 },
+    },
+  },
+  {
+    name: "Chambal Lifecare Multi-Specialty Hospital",
+    type: "private",
+    registrationNumber: "MP-BHD-PVT-002",
+    phone: "+91 7534 240550",
+    address: "Etawah Road, Housing Colony",
+    city: "Bhind",
+    state: "Madhya Pradesh",
+    pincode: "477001",
+    latitude: 26.5592,
+    longitude: 78.7958,
+    bookingFee: 400,
+    rating: 4.4,
+    totalReviews: 58,
+    imageUrl: "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=1200&q=80",
+    description: "Private acute and cardiac care center in Bhind with ventilator-equipped ICU wards.",
+    beds: {
+      emergency: { total: 12, available: 4 },
+      icu: { total: 16, available: 5 },
+      oxygen: { total: 35, available: 11 },
+      ventilator: { total: 8, available: 3 },
+      general: { total: 60, available: 18 },
+    },
+  },
+  // Morena
+  {
+    name: "District Hospital Morena",
+    type: "government",
+    registrationNumber: "MP-MRN-GOV-001",
+    phone: "+91 7532 224108",
+    address: "MS Road, Civil Lines",
+    city: "Morena",
+    state: "Madhya Pradesh",
+    pincode: "476001",
+    latitude: 26.4947,
+    longitude: 77.994,
+    bookingFee: 0,
+    rating: 4.2,
+    totalReviews: 91,
+    imageUrl: "https://images.unsplash.com/photo-1538108149393-fbbd81895907?auto=format&fit=crop&w=1200&q=80",
+    description: "Public district medical hub for Morena offering free emergency, oxygen, and general inpatient care.",
+    beds: {
+      emergency: { total: 24, available: 8 },
+      icu: { total: 20, available: 5 },
+      oxygen: { total: 75, available: 22 },
+      ventilator: { total: 10, available: 3 },
+      general: { total: 210, available: 64 },
+    },
+  },
+  {
+    name: "Shri Krishna Care & Trauma Centre",
+    type: "private",
+    registrationNumber: "MP-MRN-PVT-002",
+    phone: "+91 7532 231800",
+    address: "AB Road, Near Bus Stand",
+    city: "Morena",
+    state: "Madhya Pradesh",
+    pincode: "476001",
+    latitude: 26.5015,
+    longitude: 78.0021,
+    bookingFee: 450,
+    rating: 4.5,
+    totalReviews: 66,
+    imageUrl: "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=1200&q=80",
+    description: "Highway-adjacent private trauma and critical care hospital in Morena.",
+    beds: {
+      emergency: { total: 14, available: 5 },
+      icu: { total: 18, available: 6 },
+      oxygen: { total: 40, available: 12 },
+      ventilator: { total: 9, available: 2 },
+      general: { total: 70, available: 21 },
+    },
+  },
+  // Datia
+  {
+    name: "Government Medical College & Hospital Datia",
+    type: "government",
+    registrationNumber: "MP-DAT-GOV-001",
+    phone: "+91 7522 234500",
+    address: "NH-75, Unao Road",
+    city: "Datia",
+    state: "Madhya Pradesh",
+    pincode: "475661",
+    latitude: 25.6653,
+    longitude: 78.4609,
+    bookingFee: 0,
+    rating: 4.3,
+    totalReviews: 83,
+    imageUrl: "https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?auto=format&fit=crop&w=1200&q=80",
+    description: "Tertiary government teaching hospital in Datia with multi-specialty ICU and ventilator units.",
+    beds: {
+      emergency: { total: 30, available: 10 },
+      icu: { total: 28, available: 7 },
+      oxygen: { total: 95, available: 28 },
+      ventilator: { total: 14, available: 4 },
+      general: { total: 260, available: 74 },
+    },
+  },
+  {
+    name: "Maa Pitambara Multi-Specialty Hospital",
+    type: "private",
+    registrationNumber: "MP-DAT-PVT-002",
+    phone: "+91 7522 238900",
+    address: "Jhansi Road, Civil Lines",
+    city: "Datia",
+    state: "Madhya Pradesh",
+    pincode: "475661",
+    latitude: 25.6721,
+    longitude: 78.4542,
+    bookingFee: 350,
+    rating: 4.4,
+    totalReviews: 49,
+    imageUrl: "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=1200&q=80",
+    description: "24/7 private emergency, maternity, and ICU facility serving Datia.",
+    beds: {
+      emergency: { total: 10, available: 3 },
+      icu: { total: 12, available: 4 },
+      oxygen: { total: 30, available: 9 },
+      ventilator: { total: 6, available: 2 },
+      general: { total: 55, available: 16 },
+    },
+  },
+  // Dabra
+  {
+    name: "Civil Hospital Dabra",
+    type: "government",
+    registrationNumber: "MP-DBR-GOV-001",
+    phone: "+91 7524 222108",
+    address: "Station Road, Dabra",
+    city: "Dabra",
+    state: "Madhya Pradesh",
+    pincode: "475110",
+    latitude: 25.8998,
+    longitude: 78.3292,
+    bookingFee: 0,
+    rating: 4.0,
+    totalReviews: 44,
+    imageUrl: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
+    description: "Government civil hospital in Dabra providing free emergency triage, oxygen beds, and general wards.",
+    beds: {
+      emergency: { total: 16, available: 5 },
+      icu: { total: 10, available: 3 },
+      oxygen: { total: 42, available: 14 },
+      ventilator: { total: 4, available: 1 },
+      general: { total: 110, available: 33 },
+    },
+  },
+  {
+    name: "Jeevan Jyoti Hospital & Critical Care",
+    type: "private",
+    registrationNumber: "MP-DBR-PVT-002",
+    phone: "+91 7524 225400",
+    address: "Jhansi Road, Thakur Baba Colony",
+    city: "Dabra",
+    state: "Madhya Pradesh",
+    pincode: "475110",
+    latitude: 25.8935,
+    longitude: 78.3364,
+    bookingFee: 350,
+    rating: 4.3,
+    totalReviews: 52,
+    imageUrl: "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=1200&q=80",
+    description: "Private acute-care hospital in Dabra with emergency stabilization, ICU, and piped oxygen.",
+    beds: {
+      emergency: { total: 10, available: 4 },
+      icu: { total: 12, available: 3 },
+      oxygen: { total: 28, available: 8 },
+      ventilator: { total: 5, available: 2 },
+      general: { total: 50, available: 15 },
+    },
+  },
+  // Jhansi
+  {
+    name: "Maharani Laxmi Bai Medical College & Hospital Jhansi",
+    type: "government",
+    registrationNumber: "UP-JHS-GOV-001",
+    phone: "+91 510 2320055",
+    address: "Kanpur Road, Medical College Campus",
+    city: "Jhansi",
+    state: "Uttar Pradesh",
+    pincode: "284128",
+    latitude: 25.4484,
+    longitude: 78.6041,
+    bookingFee: 0,
+    rating: 4.3,
+    totalReviews: 124,
+    imageUrl: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
+    description: "Major Bundelkhand government tertiary referral hospital with 24/7 trauma emergency, ICU, and ventilator support.",
+    beds: {
+      emergency: { total: 40, available: 11 },
+      icu: { total: 45, available: 8 },
+      oxygen: { total: 120, available: 30 },
+      ventilator: { total: 24, available: 5 },
+      general: { total: 320, available: 82 },
+    },
+  },
+  {
+    name: "Lifeline Hospital & Heart Institute Jhansi",
+    type: "private",
+    registrationNumber: "UP-JHS-PVT-002",
+    phone: "+91 510 2445500",
+    address: "Civil Lines, Near Elite Chauraha",
+    city: "Jhansi",
+    state: "Uttar Pradesh",
+    pincode: "284001",
+    latitude: 25.4392,
+    longitude: 78.5754,
+    bookingFee: 500,
+    rating: 4.6,
+    totalReviews: 88,
+    imageUrl: "https://images.unsplash.com/photo-1579684385127-1ef15d508118?auto=format&fit=crop&w=1200&q=80",
+    description: "Multi-specialty private cardiac, ICU, and trauma care center in central Jhansi.",
+    beds: {
+      emergency: { total: 18, available: 6 },
+      icu: { total: 24, available: 7 },
+      oxygen: { total: 50, available: 15 },
+      ventilator: { total: 12, available: 4 },
+      general: { total: 90, available: 26 },
+    },
+  },
 ];
 
 async function linkDevHospitalUser(params: {
@@ -532,13 +787,16 @@ async function main() {
 
   const seededHospitalIds: Array<{ id: string; name: string }> = [];
 
-  for (const spec of GWALIOR_HOSPITALS) {
+  for (const [idx, spec] of GWALIOR_HOSPITALS.entries()) {
+    const resolvedImageUrl =
+      spec.imageUrl ?? HOSPITAL_IMAGES[idx % HOSPITAL_IMAGES.length];
+
     const existing = await prisma.hospital.findFirst({
       where: {
         name: spec.name,
         city: spec.city,
       },
-      select: { id: true },
+      select: { id: true, imageUrl: true },
     });
 
     const hospital = existing
@@ -556,6 +814,7 @@ async function main() {
             bookingFee: spec.bookingFee,
             rating: spec.rating,
             totalReviews: spec.totalReviews,
+            ...(existing.imageUrl ? {} : { imageUrl: resolvedImageUrl }),
             description: spec.description,
             isVerified: true,
             isActive: true,
@@ -577,6 +836,7 @@ async function main() {
             bookingFee: spec.bookingFee,
             rating: spec.rating,
             totalReviews: spec.totalReviews,
+            imageUrl: resolvedImageUrl,
             description: spec.description,
             isVerified: true,
             isActive: true,
@@ -609,7 +869,7 @@ async function main() {
   }
 
   console.log(
-    `Seeded ${seededHospitalIds.length} verified Gwalior hospitals with 5 bed types each.`
+    `Seeded ${seededHospitalIds.length} verified hospitals across Gwalior, Bhind, Morena, Datia, Dabra & Jhansi with 5 bed types each.`
   );
 
   // Link 2 dev hospital operator accounts (Hospital #1 = Government, Hospital #2 = Private)

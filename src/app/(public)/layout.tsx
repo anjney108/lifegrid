@@ -11,7 +11,7 @@ export default async function PublicLayout({
   const user = await getSessionUser();
 
   return (
-    <div className="flex min-h-screen flex-col bg-white dark:bg-[#0B0F19]">
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC] dark:bg-[#090D16]">
       <Navbar
         user={
           user

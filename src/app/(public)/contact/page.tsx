@@ -20,14 +20,14 @@ export default function ContactPage() {
             </p>
           </div>
 
-          <div className="space-y-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-[#F5F3FF]/60 p-6 text-sm">
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-6 text-sm dark:border-slate-800 dark:bg-slate-900/80">
             <div className="flex items-start gap-3">
               <Building2 className="mt-0.5 h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
               <div>
                 <p className="font-semibold text-[#0F172A] dark:text-slate-100">
                   Hospital Onboarding
                 </p>
-                <p className="text-[#64748B] dark:text-slate-400">
+                <p className="text-slate-600 dark:text-slate-300">
                   Hospitals are verified and activated by LifeGrid admins. Share
                   your facility details here to start onboarding.
                 </p>
@@ -40,7 +40,7 @@ export default function ContactPage() {
                 <p className="font-semibold text-[#0F172A] dark:text-slate-100">
                   Medical Emergency?
                 </p>
-                <p className="text-[#64748B] dark:text-slate-400">
+                <p className="text-slate-600 dark:text-slate-300">
                   Do not wait for email replies—use our{" "}
                   <Link
                     href="/emergency"
@@ -57,7 +57,7 @@ export default function ContactPage() {
               <Mail className="mt-0.5 h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
               <div>
                 <p className="font-semibold text-[#0F172A] dark:text-slate-100">Admin Review</p>
-                <p className="text-[#64748B] dark:text-slate-400">
+                <p className="text-slate-600 dark:text-slate-300">
                   Messages submitted here appear directly in the LifeGrid Admin
                   Console.
                 </p>

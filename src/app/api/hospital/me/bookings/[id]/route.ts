@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { formatZodError, jsonError, jsonOk, parseJsonBody } from "@/lib/api";
 import {
@@ -25,7 +26,7 @@ class BookingTransactionError extends Error {
 
 function generateAdmissionCode(): string {
   const year = new Date().getFullYear();
-  const suffix = crypto.randomBytes(2).toString("hex").toUpperCase();
+  const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
   const digits = crypto.randomInt(10, 99);
   return `LG-${year}-${suffix}${digits}`;
 }
@@ -107,7 +108,9 @@ export async function PATCH(
       };
     }
 
-    const txResult = await prisma.$transaction(async (tx) => {
+    const runTx = () =>
+      prisma.$transaction(
+        async (tx) => {
       const booking = await tx.booking.findFirst({
         where: {
           id,
@@ -138,7 +141,8 @@ export async function PATCH(
       if (
         hospital.type === "private" &&
         !booking.isEmergency &&
-        booking.payment?.status !== "paid"
+        booking.payment?.status !== "paid" &&
+        booking.payment?.status !== "pending_verification"
       ) {
         throw new BookingTransactionError(
           "Private booking payment is not completed yet",
@@ -360,7 +364,28 @@ export async function PATCH(
         : null;
 
       return { updatedBooking, refreshedBeds };
-    });
+        },
+        { maxWait: 10000, timeout: 15000 }
+      );
+
+    let txResult;
+    try {
+      txResult = await runTx();
+    } catch (txErr) {
+      if (
+        txErr instanceof Prisma.PrismaClientKnownRequestError &&
+        txErr.code === "P2002" &&
+        precomputedEta
+      ) {
+        precomputedEta = {
+          ...precomputedEta,
+          admissionCode: generateAdmissionCode(),
+        };
+        txResult = await runTx();
+      } else {
+        throw txErr;
+      }
+    }
 
     const updatedAtIso = txResult.updatedBooking.updatedAt.toISOString();
 
@@ -411,6 +436,10 @@ export async function PATCH(
   } catch (err) {
     if (err instanceof BookingTransactionError) {
       return jsonError(err.message, err.status);
+    }
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      console.error("PATCH /api/hospital/me/bookings/[id] prisma error:", err.code, err.message);
+      return jsonError(`Booking update failed (${err.code}). Please try again.`, 500);
     }
     console.error(
       "PATCH /api/hospital/me/bookings/[id] error:",

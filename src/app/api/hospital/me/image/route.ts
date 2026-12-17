@@ -1,7 +1,6 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import type { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api";
+import { storeUploadedFile } from "@/lib/blobStorage";
 import { requireHospitalSession } from "@/lib/hospitalScope";
 import { prisma } from "@/lib/prisma";
 
@@ -35,19 +34,15 @@ export async function POST(req: NextRequest) {
     }
 
     const fileName = `${scope.hospital.id}-${Date.now()}.${ext}`;
-    const uploadDir = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "hospitals"
-    );
-    await fs.mkdir(uploadDir, { recursive: true });
-    await fs.writeFile(
-      path.join(uploadDir, fileName),
-      Buffer.from(await file.arrayBuffer())
-    );
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const imageUrl = await storeUploadedFile({
+      folder: "hospitals",
+      fileName,
+      buffer,
+      contentType: file.type,
+      localRoutePrefix: "/api/uploads/hospitals",
+    });
 
-    const imageUrl = `/uploads/hospitals/${fileName}`;
     await prisma.hospital.update({
       where: { id: scope.hospital.id },
       data: { imageUrl },

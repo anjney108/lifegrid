@@ -98,13 +98,21 @@ export function QuickRequestForm({
         }),
       });
 
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        booking?: { id: string };
+        requiresPayment?: boolean;
+      };
       if (!res.ok) {
         setError(data.error ?? "Unable to submit bed request.");
         return;
       }
 
-      router.push("/my-bookings");
+      const dest =
+        data.requiresPayment && data.booking?.id
+          ? `/my-bookings?pay=${data.booking.id}`
+          : "/my-bookings";
+      router.push(dest);
       router.refresh();
     } catch {
       setError("Network error while submitting bed request.");
@@ -114,7 +122,7 @@ export function QuickRequestForm({
   }
 
   return (
-    <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm sm:p-8">
+    <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
         <div>
           <span className="inline-block rounded-full bg-[#F5F3FF] dark:bg-purple-950/40 px-3 py-1 text-xs font-semibold text-[#7C3AED] dark:text-purple-400">
@@ -145,7 +153,7 @@ export function QuickRequestForm({
             key={item.n}
             className={`rounded-xl px-3 py-2 text-center transition ${
               step === item.n
-                ? "bg-[#7C3AED] text-white"
+                ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                 : step > item.n
                   ? "bg-[#F5F3FF] dark:bg-purple-950/40 text-[#7C3AED] dark:text-purple-400"
                   : "bg-slate-100 dark:bg-slate-800 text-[#64748B] dark:text-slate-400"
@@ -182,7 +190,7 @@ export function QuickRequestForm({
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
                 placeholder="Enter patient name"
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 py-2.5 pl-10 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 py-2.5 pl-10 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
               />
             </div>
           </div>
@@ -202,7 +210,7 @@ export function QuickRequestForm({
                 value={patientPhone}
                 onChange={(e) => setPatientPhone(e.target.value)}
                 placeholder="+91 98765 43210"
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 py-2.5 pl-10 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 py-2.5 pl-10 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
               />
             </div>
           </div>
@@ -211,7 +219,7 @@ export function QuickRequestForm({
             <button
               type="button"
               onClick={goToStep2}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9]"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
             >
               Next: Choose Bed & Hospital
               <ArrowRight className="h-4 w-4" />
@@ -233,10 +241,10 @@ export function QuickRequestForm({
               id="quick-bed-type"
               value={bedTypeId}
               onChange={(e) => setBedTypeId(e.target.value)}
-              className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none"
             >
               {bedTypes.map((bt) => (
-                <option key={bt.id} value={bt.id}>
+                <option key={bt.id} value={bt.id} className="dark:bg-slate-900 dark:text-slate-100">
                   {bt.name}
                 </option>
               ))}
@@ -254,13 +262,13 @@ export function QuickRequestForm({
               id="quick-hospital"
               value={hospitalId}
               onChange={(e) => setHospitalId(e.target.value)}
-              className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none"
             >
               {hospitals.length === 0 ? (
-                <option value="">No verified hospitals available</option>
+                <option value="" className="dark:bg-slate-900 dark:text-slate-100">No verified hospitals available</option>
               ) : (
                 hospitals.map((h) => (
-                  <option key={h.id} value={h.id}>
+                  <option key={h.id} value={h.id} className="dark:bg-slate-900 dark:text-slate-100">
                     {h.name} ({h.city} • {h.totalAvailableCount} open)
                   </option>
                 ))
@@ -272,7 +280,7 @@ export function QuickRequestForm({
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2.5 text-sm font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 px-4 py-2.5 text-sm font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <ArrowLeft className="h-4 w-4" />
               Back
@@ -280,7 +288,7 @@ export function QuickRequestForm({
             <button
               type="button"
               onClick={goToStep3}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9]"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
             >
               Review Details
               <ArrowRight className="h-4 w-4" />
@@ -291,7 +299,7 @@ export function QuickRequestForm({
 
       {step === 3 ? (
         <div className="mt-6 space-y-4">
-          <div className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-[#F5F3FF] dark:bg-purple-950/40 p-4 text-sm">
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-[#F5F3FF] dark:bg-purple-950/40 p-4 text-sm">
             <div className="flex items-center gap-2 font-semibold text-[#7C3AED] dark:text-purple-400">
               <CheckCircle2 className="h-4 w-4" />
               Ready to continue with your bed request
@@ -328,13 +336,13 @@ export function QuickRequestForm({
                 value={patientArea}
                 onChange={(e) => setPatientArea(e.target.value)}
                 placeholder="Your current area (optional, for ETA)"
-                className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 py-2 pl-9 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 py-2 pl-9 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
               />
             </div>
             <button
               type="button"
               onClick={() => void requestLocation()}
-              className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
+              className="rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
             >
               {coords ? "GPS Attached" : "Attach GPS"}
             </button>
@@ -344,7 +352,7 @@ export function QuickRequestForm({
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2.5 text-sm font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 px-4 py-2.5 text-sm font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <ArrowLeft className="h-4 w-4" />
               Back
@@ -353,7 +361,7 @@ export function QuickRequestForm({
               type="button"
               disabled={submitting}
               onClick={() => void handleConfirm()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
             >
               {submitting ? (
                 <>

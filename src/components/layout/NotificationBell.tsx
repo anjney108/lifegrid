@@ -117,7 +117,7 @@ export function NotificationBell({ userId }: { userId: string }) {
         onClick={() => void handleToggle()}
         aria-label="Notifications"
         aria-expanded={open}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-900 shadow-xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] dark:border-white/10 dark:bg-slate-900/75 dark:text-slate-100 dark:hover:bg-slate-800"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 ? (
@@ -128,7 +128,7 @@ export function NotificationBell({ userId }: { userId: string }) {
       </button>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-[#E2E8F0] bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/90">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
             <span className="text-xs font-bold uppercase tracking-wider text-[#0F172A] dark:text-slate-100">
               Unread ({unreadCount})

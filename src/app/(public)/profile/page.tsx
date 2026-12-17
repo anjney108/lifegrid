@@ -5,6 +5,7 @@ import {
   type ProfileUser,
 } from "@/components/patient/ProfileClient";
 import { toNumber } from "@/lib/geo";
+import { getUserMedicalRecords } from "@/lib/medical-records";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
 
@@ -16,7 +17,7 @@ export default async function ProfilePage() {
     redirect("/login?next=/profile");
   }
 
-  const [profile, bookings] = await Promise.all([
+  const [profile, bookings, medicalRecords] = await Promise.all([
     prisma.user.findUnique({
       where: { id: sessionUser.id },
       select: {
@@ -74,6 +75,7 @@ export default async function ProfilePage() {
         },
       },
     }),
+    getUserMedicalRecords(sessionUser.id),
   ]);
 
   if (!profile) {
@@ -117,16 +119,26 @@ export default async function ProfilePage() {
       id: d.id,
       docType: d.doc_type,
       fileName: d.file_name,
-      fileUrl: d.file_url,
+      fileUrl: `/api/documents/${d.id}`,
       uploadedAt: d.uploaded_at.toISOString(),
     })),
     createdAt: b.createdAt.toISOString(),
+  }));
+
+  const initialRecords = medicalRecords.map((r) => ({
+    id: r.id,
+    title: r.title,
+    notes: r.notes,
+    fileName: r.fileName,
+    fileUrl: r.fileUrl ? `/api/profile/records/${r.id}` : null,
+    createdAt: r.createdAt,
   }));
 
   return (
     <ProfileClient
       initialUser={initialUser}
       initialBookings={initialBookings}
+      initialRecords={initialRecords}
     />
   );
 }

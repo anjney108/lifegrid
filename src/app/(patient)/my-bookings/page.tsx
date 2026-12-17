@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   MyBookingsClient,
@@ -6,6 +7,7 @@ import {
 import { expireOverdueBookings } from "@/lib/eta";
 import { toNumber } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
+import { getRefundMapForUser } from "@/lib/refunds";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ export default async function MyBookingsPage() {
 
   await expireOverdueBookings();
 
-  const [bookings, reviews] = await Promise.all([
+  const [bookings, reviews, refundMap] = await Promise.all([
     prisma.booking.findMany({
       where: { patientId: user.id },
       orderBy: { createdAt: "desc" },
@@ -85,6 +87,7 @@ export default async function MyBookingsPage() {
       where: { userId: user.id },
       select: { hospitalId: true },
     }),
+    getRefundMapForUser(user.id),
   ]);
 
   const reviewedIds = new Set(reviews.map((r) => r.hospitalId));
@@ -95,11 +98,7 @@ export default async function MyBookingsPage() {
     );
     const bedFee = matchedBed ? toNumber(matchedBed.booking_fee, 0) : 0;
     const resolvedFee =
-      b.hospital.type === "private" && !b.isEmergency
-        ? bedFee > 0
-          ? bedFee
-          : b.hospital.bookingFee
-        : 0;
+      b.hospital.type === "private" && !b.isEmergency ? bedFee : 0;
     const advanceFeeDue =
       resolvedFee > 0 && (!b.payment || b.payment.status !== "paid")
         ? resolvedFee
@@ -154,19 +153,29 @@ export default async function MyBookingsPage() {
         id: d.id,
         docType: d.doc_type,
         fileName: d.file_name,
-        fileUrl: d.file_url,
+        fileUrl: `/api/documents/${d.id}`,
         uploadedAt: d.uploaded_at.toISOString(),
       })),
       hasReviewedHospital: reviewedIds.has(b.hospitalId),
+      refundStatus: refundMap.get(b.id)?.status ?? null,
+      refundReason: refundMap.get(b.id)?.reason ?? null,
       createdAt: b.createdAt.toISOString(),
       updatedAt: b.updatedAt.toISOString(),
     };
   });
 
   return (
-    <MyBookingsClient
-      user={{ id: user.id, name: user.name, email: user.email }}
-      initialBookings={initialBookings}
-    />
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-5xl px-4 py-12 text-sm text-slate-500">
+          Loading bookings...
+        </div>
+      }
+    >
+      <MyBookingsClient
+        user={{ id: user.id, name: user.name, email: user.email }}
+        initialBookings={initialBookings}
+      />
+    </Suspense>
   );
 }

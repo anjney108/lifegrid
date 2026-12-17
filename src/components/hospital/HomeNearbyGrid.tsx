@@ -116,7 +116,7 @@ export function HomeNearbyGrid({
             type="button"
             onClick={handleSortNearMe}
             disabled={geoLoading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] dark:border-white/10 dark:bg-slate-900/75 dark:text-slate-100 dark:hover:bg-slate-800"
           >
             <LocateFixed className="h-3.5 w-3.5 text-[#7C3AED] dark:text-purple-400" />
             {geoLoading ? "Locating..." : coords ? "Sorted by Distance" : "Sort by My Location"}
@@ -128,7 +128,7 @@ export function HomeNearbyGrid({
                 type="button"
                 onClick={() => slideBy(-1)}
                 aria-label="Previous hospitals"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-900 shadow-xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] dark:border-white/10 dark:bg-slate-900/75 dark:text-slate-100 dark:hover:bg-slate-800"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -136,7 +136,7 @@ export function HomeNearbyGrid({
                 type="button"
                 onClick={() => slideBy(1)}
                 aria-label="Next hospitals"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-900 shadow-xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] dark:border-white/10 dark:bg-slate-900/75 dark:text-slate-100 dark:hover:bg-slate-800"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -154,7 +154,7 @@ export function HomeNearbyGrid({
       </div>
 
       {hospitals.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-slate-50 p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-dashed border-slate-200/80 bg-white p-10 text-center dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl">
           <p className="text-base font-semibold text-[#0F172A] dark:text-slate-100">
             No verified hospitals found yet
           </p>
@@ -166,7 +166,7 @@ export function HomeNearbyGrid({
       ) : (
         <div
           ref={trackRef}
-          className="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-my-4 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth px-1 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {hospitals.map((hospital) => (
             <div

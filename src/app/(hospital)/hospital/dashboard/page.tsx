@@ -52,7 +52,14 @@ export default async function HospitalDashboardPage() {
     hospital.type === "private"
       ? {
           hospitalId: hospital.id,
-          OR: [{ isEmergency: true }, { payment: { status: "paid" as const } }],
+          OR: [
+            { isEmergency: true },
+            {
+              payment: {
+                status: { in: ["paid" as const, "pending_verification" as const] },
+              },
+            },
+          ],
         }
       : { hospitalId: hospital.id };
 
@@ -122,7 +129,12 @@ export default async function HospitalDashboardPage() {
         updatedAt: true,
         bedType: { select: { id: true, slug: true, name: true } },
         payment: {
-          select: { status: true, amountPaise: true, paidAt: true },
+          select: {
+            status: true,
+            amountPaise: true,
+            utr_number: true,
+            paidAt: true,
+          },
         },
         booking_documents: {
           orderBy: { uploaded_at: "desc" },
@@ -213,6 +225,7 @@ export default async function HospitalDashboardPage() {
       ? {
           status: b.payment.status,
           amountPaise: b.payment.amountPaise,
+          utrNumber: b.payment.utr_number,
           paidAt: b.payment.paidAt ? b.payment.paidAt.toISOString() : null,
         }
       : null,
@@ -220,7 +233,7 @@ export default async function HospitalDashboardPage() {
       id: d.id,
       docType: d.doc_type,
       fileName: d.file_name,
-      fileUrl: d.file_url,
+      fileUrl: `/api/documents/${d.id}`,
       uploadedAt: d.uploaded_at.toISOString(),
     })),
     createdAt: b.createdAt.toISOString(),

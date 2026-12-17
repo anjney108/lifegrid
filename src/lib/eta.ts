@@ -4,6 +4,7 @@ import { publishBedUpdate, publishBookingUpdate } from "./realtime";
 
 export interface PlatformThresholds {
   arrivalGraceMinutes: number;
+  acceptTimeoutMinutes: number;
   defaultSpeedKmph: number;
   stayAlertHours: number;
   maxBookingFee: number;
@@ -24,6 +25,7 @@ export async function getPlatformThresholds(): Promise<PlatformThresholds> {
       key: {
         in: [
           "arrival_grace_minutes",
+          "accept_timeout_minutes",
           "default_speed_kmph",
           "stay_alert_hours",
           "max_booking_fee",
@@ -34,8 +36,11 @@ export async function getPlatformThresholds(): Promise<PlatformThresholds> {
   });
 
   const map = new Map(rows.map((r) => [r.key, r.value]));
+  const rawAcceptTimeout = parseJsonNumber(map.get("accept_timeout_minutes"), 20);
+  const acceptTimeoutMinutes = Math.min(30, Math.max(15, rawAcceptTimeout));
   return {
     arrivalGraceMinutes: parseJsonNumber(map.get("arrival_grace_minutes"), 30),
+    acceptTimeoutMinutes,
     defaultSpeedKmph: parseJsonNumber(map.get("default_speed_kmph"), 30),
     stayAlertHours: parseJsonNumber(map.get("stay_alert_hours"), 48),
     maxBookingFee: parseJsonNumber(map.get("max_booking_fee"), 5000),
@@ -107,29 +112,100 @@ export async function expireOverdueBookings(): Promise<number> {
   lastExpiryRunMs = nowMs;
 
   const now = new Date(nowMs);
-  const overdue = await prisma.booking.findMany({
-    where: {
-      status: "accepted",
-      arrived_at: null,
-      arrive_by: { lt: now },
-    },
-    select: {
-      id: true,
-      hospitalId: true,
-      patientId: true,
-      bedTypeId: true,
-      isEmergency: true,
-      bedDeducted: true,
-      hospital: { select: { name: true } },
-      bedType: { select: { name: true } },
-      payment: { select: { id: true, status: true } },
-    },
-    take: 50,
-  });
+  const thresholds = await getPlatformThresholds();
+  const acceptCutoff = new Date(
+    nowMs - thresholds.acceptTimeoutMinutes * 60_000
+  );
 
-  if (overdue.length === 0) return 0;
+  const [overdue, stalePending] = await Promise.all([
+    prisma.booking.findMany({
+      where: {
+        status: "accepted",
+        arrived_at: null,
+        arrive_by: { lt: now },
+      },
+      select: {
+        id: true,
+        hospitalId: true,
+        patientId: true,
+        bedTypeId: true,
+        isEmergency: true,
+        bedDeducted: true,
+        hospital: { select: { name: true } },
+        bedType: { select: { name: true } },
+        payment: { select: { id: true, status: true } },
+      },
+      take: 50,
+    }),
+    prisma.booking.findMany({
+      where: {
+        status: "pending",
+        createdAt: { lt: acceptCutoff },
+      },
+      select: {
+        id: true,
+        hospitalId: true,
+        patientId: true,
+        isEmergency: true,
+        hospital: { select: { name: true } },
+        bedType: { select: { name: true } },
+        payment: { select: { id: true, status: true } },
+      },
+      take: 50,
+    }),
+  ]);
 
   let expiredCount = 0;
+
+  for (const pendingBooking of stalePending) {
+    // Only auto-expire pending requests that either had no payment required or already submitted/paid
+    if (
+      pendingBooking.payment &&
+      pendingBooking.payment.status === "created"
+    ) {
+      continue;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const res = await tx.booking.updateMany({
+        where: {
+          id: pendingBooking.id,
+          status: "pending",
+        },
+        data: {
+          status: "expired",
+        },
+      });
+      if (res.count === 0) return false;
+
+      if (pendingBooking.patientId) {
+        await tx.notification.create({
+          data: {
+            userId: pendingBooking.patientId,
+            bookingId: pendingBooking.id,
+            title: "Bed Request Timed Out",
+            message: `${pendingBooking.hospital.name} did not respond within ${thresholds.acceptTimeoutMinutes} minutes. You can retry a nearby hospital or request a refund if you paid.`,
+          },
+        });
+      }
+      return true;
+    });
+
+    if (updated) {
+      expiredCount += 1;
+      await publishBookingUpdate({
+        bookingId: pendingBooking.id,
+        hospitalId: pendingBooking.hospitalId,
+        patientId: pendingBooking.patientId,
+        status: "expired",
+        isEmergency: pendingBooking.isEmergency,
+        updatedAt: now.toISOString(),
+      });
+    }
+  }
+
+  if (overdue.length === 0) return expiredCount;
+
   for (const booking of overdue) {
     const updated = await prisma.$transaction(async (tx) => {
       const res = await tx.booking.updateMany({

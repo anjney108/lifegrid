@@ -12,9 +12,11 @@ import {
   Mail,
   Plus,
   QrCode,
+  RotateCcw,
+  Search,
   Settings,
-  ShieldCheck,
   Sliders,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { LogoutButton } from "@/components/layout/LogoutButton";
@@ -118,9 +120,29 @@ interface AdminPendingPayment {
   submittedAt: string;
 }
 
+interface AdminRefundRequest {
+  paymentId: string;
+  bookingId: string;
+  patientId: string;
+  hospitalId: string;
+  hospitalName: string;
+  hospitalCity: string;
+  patientName: string;
+  patientPhone: string;
+  bedTypeName: string;
+  bookingStatus: string;
+  amountPaise: number;
+  utrNumber: string | null;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  resolvedAt: string | null;
+}
+
 type AdminTab =
   | "hospitals"
   | "payments"
+  | "refunds"
   | "admissions"
   | "settlements"
   | "settings"
@@ -145,6 +167,17 @@ export function AdminDashboardClient({
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(
     null
   );
+  const [refundRequests, setRefundRequests] = useState<AdminRefundRequest[]>(
+    []
+  );
+  const [processingRefundId, setProcessingRefundId] = useState<string | null>(
+    null
+  );
+  const [hospitalSearch, setHospitalSearch] = useState("");
+  const [showGlobalPricingModal, setShowGlobalPricingModal] = useState(false);
+  const [deletingHospital, setDeletingHospital] =
+    useState<AdminHospital | null>(null);
+  const [deletingHospitalBusy, setDeletingHospitalBusy] = useState(false);
   const [admissions, setAdmissions] = useState<AdminAdmission[]>([]);
   const [stayAlertHours, setStayAlertHours] = useState(48);
   const [settlements, setSettlements] = useState<AdminSettlement[]>([]);
@@ -154,6 +187,11 @@ export function AdminDashboardClient({
     stay_alert_hours: 48,
     max_booking_fee: 5000,
   });
+  const [globalFees, setGlobalFees] = useState({
+    bookingFee: 0,
+    commissionPercent: 0,
+  });
+  const [applyingGlobalFees, setApplyingGlobalFees] = useState(false);
   const [policies, setPolicies] = useState<Record<string, AdminPolicy>>({
     terms: { slug: "terms", title: "Terms of Service", body: "", version: 1 },
     privacy: { slug: "privacy", title: "Privacy Policy", body: "", version: 1 },
@@ -188,12 +226,6 @@ export function AdminDashboardClient({
     operatorPassword: "",
   });
 
-  // Edit hospital fees & commission modal
-  const [editingHospital, setEditingHospital] = useState<AdminHospital | null>(
-    null
-  );
-  const [savingFees, setSavingFees] = useState(false);
-
   // Selected policy editor
   const [activePolicySlug, setActivePolicySlug] = useState<
     "terms" | "privacy" | "refund-policy"
@@ -203,9 +235,10 @@ export function AdminDashboardClient({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [hRes, pRes, aRes, sRes, stRes, mRes] = await Promise.all([
+      const [hRes, pRes, rRes, aRes, sRes, stRes, mRes] = await Promise.all([
         fetch("/api/admin/hospitals", { cache: "no-store" }),
         fetch("/api/admin/payments", { cache: "no-store" }),
+        fetch("/api/admin/refunds", { cache: "no-store" }),
         fetch("/api/admin/admissions", { cache: "no-store" }),
         fetch("/api/admin/settlements", { cache: "no-store" }),
         fetch("/api/admin/settings", { cache: "no-store" }),
@@ -219,6 +252,10 @@ export function AdminDashboardClient({
       if (pRes.ok) {
         const d = (await pRes.json()) as { payments: AdminPendingPayment[] };
         setPendingPayments(d.payments);
+      }
+      if (rRes.ok) {
+        const d = (await rRes.json()) as { refunds: AdminRefundRequest[] };
+        setRefundRequests(d.refunds);
       }
       if (aRes.ok) {
         const d = (await aRes.json()) as {
@@ -235,9 +272,11 @@ export function AdminDashboardClient({
       if (stRes.ok) {
         const d = (await stRes.json()) as {
           settings: AdminSettingsState;
+          globalFees?: { bookingFee: number; commissionPercent: number };
           policies: AdminPolicy[];
         };
         setSettings(d.settings);
+        if (d.globalFees) setGlobalFees(d.globalFees);
         if (d.policies.length > 0) {
           setPolicies((prev) => {
             const next = { ...prev };
@@ -258,6 +297,12 @@ export function AdminDashboardClient({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!banner || banner.type !== "success") return;
+    const t = window.setTimeout(() => setBanner(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [banner]);
 
   async function handleToggleHospital(
     hospital: AdminHospital,
@@ -316,41 +361,63 @@ export function AdminDashboardClient({
     }
   }
 
-  async function handleSaveHospitalFees(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!editingHospital) return;
-    setSavingFees(true);
+  async function handleDeleteHospital() {
+    if (!deletingHospital) return;
+    setDeletingHospitalBusy(true);
     setBanner(null);
     try {
-      const res = await fetch(`/api/admin/hospitals/${editingHospital.id}`, {
+      const res = await fetch(`/api/admin/hospitals/${deletingHospital.id}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          text: data.error ?? "Unable to delete hospital.",
+        });
+        return;
+      }
+      setDeletingHospital(null);
+      setBanner({
+        type: "success",
+        text: data.message ?? "Hospital removed.",
+      });
+      await loadAll();
+    } finally {
+      setDeletingHospitalBusy(false);
+    }
+  }
+
+  async function handleProcessRefund(
+    refund: AdminRefundRequest,
+    action: "approve" | "reject"
+  ) {
+    setProcessingRefundId(refund.paymentId);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/refunds/${refund.paymentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookingFee: editingHospital.bookingFee,
-          beds: editingHospital.beds.map((b) => ({
-            bedTypeId: b.bedTypeId,
-            bookingFee: b.bookingFee,
-            dailyCharge: b.dailyCharge,
-            commissionPercent: b.commissionPercent,
-          })),
-        }),
+        body: JSON.stringify({ action }),
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         setBanner({
           type: "error",
-          text: data.error ?? "Unable to save hospital fees.",
+          text: data.error ?? "Unable to process refund request.",
         });
         return;
       }
-      setEditingHospital(null);
       setBanner({
         type: "success",
-        text: "Updated fees and per-bed commission rates.",
+        text:
+          action === "approve"
+            ? `Refund approved for ${refund.patientName} (₹${Math.round(refund.amountPaise / 100)}).`
+            : `Refund rejected for ${refund.patientName}.`,
       });
       await loadAll();
     } finally {
-      setSavingFees(false);
+      setProcessingRefundId(null);
     }
   }
 
@@ -422,6 +489,41 @@ export function AdminDashboardClient({
     }
   }
 
+  async function handleApplyGlobalFees(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setApplyingGlobalFees(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "global_fees",
+          data: {
+            bookingFee: Number(globalFees.bookingFee) || 0,
+            commissionPercent: Number(globalFees.commissionPercent) || 0,
+          },
+        }),
+      });
+      const d = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          text: d.error ?? "Failed to apply global fees.",
+        });
+        return;
+      }
+      setShowGlobalPricingModal(false);
+      setBanner({
+        type: "success",
+        text: "Applied global booking fee & commission to all private hospitals (Govt hospitals kept at ₹0).",
+      });
+      await loadAll();
+    } finally {
+      setApplyingGlobalFees(false);
+    }
+  }
+
   async function handleSavePolicy(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const current = policies[activePolicySlug];
@@ -484,19 +586,32 @@ export function AdminDashboardClient({
 
   const openMessages = messages.filter((m) => !m.isResolved);
   const resolvedMessages = messages.filter((m) => m.isResolved);
+  const pendingRefundsCount = refundRequests.filter(
+    (r) => r.status === "pending"
+  ).length;
+  const filteredHospitals = hospitals.filter((h) => {
+    const q = hospitalSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      h.name.toLowerCase().includes(q) ||
+      h.city.toLowerCase().includes(q) ||
+      h.address.toLowerCase().includes(q) ||
+      (h.operator?.email?.toLowerCase().includes(q) ?? false)
+    );
+  });
   const overStayCount = admissions.filter((a) => a.isOverStayLimit).length;
   const pendingCommissionTotal = settlements
     .filter((s) => s.status !== "paid")
     .reduce((sum, s) => sum + s.totalCommissionDue, 0);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D16]">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl shadow-xs">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C3AED] text-white"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
             >
               <Activity className="h-5 w-5" />
             </Link>
@@ -508,6 +623,14 @@ export function AdminDashboardClient({
             </div>
           </div>
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowGlobalPricingModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F5F3FF] hover:text-[#7C3AED] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            >
+              <Sliders className="h-3.5 w-3.5 text-[#7C3AED] dark:text-purple-400" />
+              Global Pricing
+            </button>
             <Link
               href="/hospitals"
               className="rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#7C3AED] hover:bg-[#F5F3FF] dark:border-slate-700 dark:bg-slate-800 dark:text-purple-300 dark:hover:bg-slate-700"
@@ -522,11 +645,11 @@ export function AdminDashboardClient({
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {/* Top Stats */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Hospitals
             </p>
-            <p className="mt-2 text-3xl font-bold text-[#0F172A] dark:text-slate-100">
+            <p className="mt-2 text-3xl font-extrabold tabular-nums text-[#0F172A] dark:text-slate-100">
               {hospitals.length}
             </p>
             <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
@@ -534,11 +657,11 @@ export function AdminDashboardClient({
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Active Admissions
             </p>
-            <p className="mt-2 text-3xl font-bold text-[#7C3AED] dark:text-purple-400">
+            <p className="mt-2 text-3xl font-extrabold tabular-nums text-[#7C3AED] dark:text-purple-400">
               {admissions.length}
             </p>
             <p className="mt-0.5 text-xs text-[#E04F5F]">
@@ -546,11 +669,11 @@ export function AdminDashboardClient({
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Pending Commission
             </p>
-            <p className="mt-2 text-3xl font-bold text-[#0F172A] dark:text-slate-100">
+            <p className="mt-2 text-3xl font-extrabold tabular-nums text-[#0F172A] dark:text-slate-100">
               ₹{pendingCommissionTotal.toFixed(0)}
             </p>
             <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
@@ -559,11 +682,11 @@ export function AdminDashboardClient({
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               Contact Messages
             </p>
-            <p className="mt-2 text-3xl font-bold text-[#0F172A] dark:text-slate-100">
+            <p className="mt-2 text-3xl font-extrabold tabular-nums text-[#0F172A] dark:text-slate-100">
               {openMessages.length}
             </p>
             <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
@@ -573,13 +696,18 @@ export function AdminDashboardClient({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] dark:border-slate-800 pb-3">
+        <div className="flex flex-wrap gap-2 border-b border-slate-200/80 dark:border-white/10 pb-3">
           {[
             { id: "hospitals" as const, label: "Hospitals", icon: Building2 },
             {
               id: "payments" as const,
               label: `Verify UPI Payments (${pendingPayments.length})`,
               icon: QrCode,
+            },
+            {
+              id: "refunds" as const,
+              label: `Pending Refunds (${pendingRefundsCount})`,
+              icon: RotateCcw,
             },
             {
               id: "admissions" as const,
@@ -610,7 +738,7 @@ export function AdminDashboardClient({
                 onClick={() => setTab(item.id)}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
                   tab === item.id
-                    ? "bg-[#7C3AED] text-white"
+                    ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                     : "border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 }`}
               >
@@ -624,13 +752,21 @@ export function AdminDashboardClient({
         {banner ? (
           <div
             role={banner.type === "error" ? "alert" : "status"}
-            className={`rounded-xl border px-4 py-3 text-sm ${
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
               banner.type === "success"
-                ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:text-purple-400"
-                : "border-red-200 bg-red-50 text-[#E04F5F]"
+                ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:border-violet-800 dark:bg-violet-950/80 dark:text-violet-200"
+                : "border-rose-200 bg-rose-50 text-[#E04F5F] dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-200"
             }`}
           >
-            {banner.text}
+            <span>{banner.text}</span>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg px-1.5 py-0.5 text-base font-semibold leading-none opacity-75 transition hover:opacity-100"
+            >
+              ×
+            </button>
           </div>
         ) : null}
 
@@ -644,97 +780,120 @@ export function AdminDashboardClient({
         {/* TAB 1: HOSPITALS */}
         {!loading && tab === "hospitals" ? (
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
-                Registered Hospitals
+                Registered Hospitals ({filteredHospitals.length})
               </h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9]"
-              >
-                <Plus className="h-4 w-4" />
-                Add Hospital & Login
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 sm:w-72 sm:flex-initial">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={hospitalSearch}
+                    onChange={(e) => setHospitalSearch(e.target.value)}
+                    placeholder="Search name, city, area, email..."
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-white py-2 pl-8 pr-3 text-xs text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Hospital & Login
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">
-              {hospitals.map((h) => (
-                <div
-                  key={h.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs sm:flex-row sm:items-center"
-                >
-                  <div>
+              {filteredHospitals.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/75 p-8 text-center text-sm text-[#64748B] dark:text-slate-400">
+                  No hospitals match &quot;{hospitalSearch}&quot;.
+                </div>
+              ) : (
+                filteredHospitals.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-5 shadow-xs sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#0F172A] dark:text-slate-100">{h.name}</span>
+                        <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-semibold capitalize text-[#0F172A] dark:text-slate-100">
+                          {h.type}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            h.isVerified
+                              ? "bg-purple-50 text-[#7C3AED] dark:bg-purple-950/50 dark:text-purple-400"
+                              : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                          }`}
+                        >
+                          {h.isVerified ? "Verified" : "Unverified"}
+                        </span>
+                        {!h.isActive ? (
+                          <span className="rounded-full bg-red-50 dark:bg-rose-950/50 px-2.5 py-0.5 text-xs font-semibold text-[#E04F5F]">
+                            Inactive
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+                        {h.address}, {h.city} • Operator:{" "}
+                        {h.operator?.email ?? "Unassigned"} • Bookings:{" "}
+                        {h.bookingsCount}
+                      </p>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[#0F172A] dark:text-slate-100">{h.name}</span>
-                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-semibold capitalize text-[#0F172A] dark:text-slate-100">
-                        {h.type}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          h.isVerified
-                            ? "bg-purple-50 text-[#7C3AED] dark:text-purple-400"
-                            : "bg-amber-50 text-amber-700"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleToggleHospital(h, {
+                            isVerified: !h.isVerified,
+                          })
+                        }
+                        className="rounded-xl border border-slate-200/80 dark:border-white/10 px-3 py-1.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        {h.isVerified ? "Unverify" : "Verify"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleToggleHospital(h, { isActive: !h.isActive })
+                        }
+                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                          h.isActive
+                            ? "border border-red-200 dark:border-rose-800 text-[#E04F5F] hover:bg-red-50 dark:hover:bg-rose-950/40"
+                            : "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                         }`}
                       >
-                        {h.isVerified ? "Verified" : "Unverified"}
-                      </span>
-                      {!h.isActive ? (
-                        <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-[#E04F5F]">
-                          Inactive
-                        </span>
-                      ) : null}
+                        {h.isActive ? "Deactivate" : "Activate"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingHospital(h)}
+                        aria-label={`Delete ${h.name}`}
+                        title={
+                          h.bookingsCount > 0
+                            ? "Soft-delete (deactivate) hospital"
+                            : "Delete hospital permanently"
+                        }
+                        className="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-[#E04F5F] hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:hover:bg-rose-950/70"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
-                      {h.address}, {h.city} • Operator:{" "}
-                      {h.operator?.email ?? "Unassigned"} • Bookings:{" "}
-                      {h.bookingsCount}
-                    </p>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingHospital(h)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3 py-1.5 text-xs font-semibold text-[#7C3AED] dark:text-purple-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-700"
-                    >
-                      <Sliders className="h-3.5 w-3.5" />
-                      Fees & Commission
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleToggleHospital(h, {
-                          isVerified: !h.isVerified,
-                        })
-                      }
-                      className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3 py-1.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      {h.isVerified ? "Unverify" : "Verify"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleToggleHospital(h, { isActive: !h.isActive })
-                      }
-                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                        h.isActive
-                          ? "border border-red-200 text-[#E04F5F] hover:bg-red-50"
-                          : "bg-[#7C3AED] text-white"
-                      }`}
-                    >
-                      {h.isActive ? "Deactivate" : "Activate"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </section>
         ) : null}
 
         {/* TAB 2: VERIFY UPI PAYMENTS */}
         {!loading && tab === "payments" ? (
-          <section className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+          <section className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
             <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
               Pending UPI UTR Verifications
             </h2>
@@ -761,7 +920,7 @@ export function AdminDashboardClient({
                           <span className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
                             ₹{p.amountInr.toFixed(2)}
                           </span>
-                          <span className="rounded-full bg-white dark:bg-slate-900 px-2.5 py-0.5 font-semibold text-[#7C3AED] dark:text-purple-400 ring-1 ring-purple-200">
+                          <span className="rounded-full bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-2.5 py-0.5 font-semibold text-[#7C3AED] dark:text-purple-400 ring-1 ring-purple-200">
                             {p.purpose === "final_bill"
                               ? "Final Bill"
                               : "Booking Advance"}
@@ -785,7 +944,7 @@ export function AdminDashboardClient({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleVerifyUpiPayment(p, "reject")}
-                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-[#E04F5F] hover:bg-red-50 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-3.5 py-2 text-xs font-semibold text-[#E04F5F] hover:bg-red-50 disabled:opacity-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           Reject
@@ -810,9 +969,101 @@ export function AdminDashboardClient({
           </section>
         ) : null}
 
+        {/* TAB 2.5: PENDING REFUNDS */}
+        {!loading && tab === "refunds" ? (
+          <section className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
+            <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+              Patient Refund Requests
+            </h2>
+            <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+              Review advance refund requests for expired, rejected, or cancelled bookings.
+            </p>
+
+            {refundRequests.length === 0 ? (
+              <p className="mt-6 text-sm text-[#64748B] dark:text-slate-400">
+                No refund requests submitted yet.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {refundRequests.map((r) => {
+                  const isBusy = processingRefundId === r.paymentId;
+                  return (
+                    <div
+                      key={r.paymentId}
+                      className={`flex flex-col justify-between gap-4 rounded-xl border p-4 sm:flex-row sm:items-center ${
+                        r.status === "pending"
+                          ? "border-amber-200 bg-amber-50/40 dark:border-amber-700/60 dark:bg-amber-950/30"
+                          : "border-slate-200/80 bg-slate-50/50 dark:border-white/10 dark:bg-slate-900/40"
+                      }`}
+                    >
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                            ₹{Math.round(r.amountPaise / 100)}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-semibold capitalize ${
+                              r.status === "pending"
+                                ? "bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200"
+                                : r.status === "approved"
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+                                  : "bg-rose-100 text-[#E04F5F] dark:bg-rose-900/60 dark:text-rose-200"
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                          <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 font-medium capitalize text-[#0F172A] dark:text-slate-200">
+                            Booking: {r.bookingStatus}
+                          </span>
+                          {r.utrNumber ? (
+                            <span className="rounded-full bg-white dark:bg-slate-900 px-2.5 py-0.5 font-mono text-[11px] text-[#64748B] dark:text-slate-300">
+                              UTR: {r.utrNumber}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-[#0F172A] dark:text-slate-100">
+                          <strong>{r.patientName}</strong> ({r.patientPhone}) •{" "}
+                          {r.hospitalName} ({r.hospitalCity}) • {r.bedTypeName}
+                        </p>
+                        <p className="text-[#64748B] dark:text-slate-400">
+                          Reason: {r.reason} • Requested{" "}
+                          {new Date(r.requestedAt).toLocaleString()}
+                        </p>
+                      </div>
+
+                      {r.status === "pending" ? (
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleProcessRefund(r, "reject")}
+                            className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white dark:border-rose-800 dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-[#E04F5F] hover:bg-red-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleProcessRefund(r, "approve")}
+                            className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:from-violet-700 hover:to-indigo-700 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isBusy ? "Processing..." : "Approve Refund"}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : null}
+
         {/* TAB 3: ACTIVE ADMISSIONS & STAY ALERTS */}
         {!loading && tab === "admissions" ? (
-          <section className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+          <section className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
             <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
               Active Admissions Without Final Bill / PDF
             </h2>
@@ -832,7 +1083,7 @@ export function AdminDashboardClient({
                     className={`rounded-xl border p-4 ${
                       a.isOverStayLimit
                         ? "border-red-300 bg-red-50/50"
-                        : "border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900"
+                        : "border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -870,7 +1121,7 @@ export function AdminDashboardClient({
                     </p>
 
                     {a.stayExtensionReason ? (
-                      <p className="mt-2 rounded-lg bg-white dark:bg-slate-900 px-3 py-2 text-xs text-[#E04F5F] ring-1 ring-red-200">
+                      <p className="mt-2 rounded-lg bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-3 py-2 text-xs text-[#E04F5F] ring-1 ring-red-200">
                         <strong>Stay Extension Reason:</strong>{" "}
                         {a.stayExtensionReason}
                       </p>
@@ -884,7 +1135,7 @@ export function AdminDashboardClient({
 
         {/* TAB 3: MONTHLY SETTLEMENTS */}
         {!loading && tab === "settlements" ? (
-          <section className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+          <section className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
             <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
               Monthly Hospital Settlements
             </h2>
@@ -896,7 +1147,7 @@ export function AdminDashboardClient({
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[#E2E8F0] dark:border-slate-800 text-xs uppercase text-[#64748B] dark:text-slate-400">
+                    <tr className="border-b border-slate-200/80 dark:border-white/10 text-xs uppercase text-[#64748B] dark:text-slate-400">
                       <th className="py-3 pr-4">Month</th>
                       <th className="py-3 pr-4">Hospital</th>
                       <th className="py-3 pr-4">Bookings</th>
@@ -938,7 +1189,7 @@ export function AdminDashboardClient({
                             <button
                               type="button"
                               onClick={() => void handleMarkSettlementPaid(s.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               Mark as Paid
@@ -963,64 +1214,132 @@ export function AdminDashboardClient({
         {/* TAB 4: SETTINGS & POLICIES */}
         {!loading && tab === "settings" ? (
           <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-            <form
-              onSubmit={handleSaveSettings}
-              className="h-fit space-y-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs"
-            >
-              <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
-                Platform Thresholds
-              </h2>
+            <div className="space-y-6">
+              <form
+                onSubmit={handleSaveSettings}
+                className="h-fit space-y-4 rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs"
+              >
+                <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+                  Platform Thresholds
+                </h2>
 
-              {[
-                {
-                  key: "arrival_grace_minutes" as const,
-                  label: "Arrival Grace Period (minutes)",
-                },
-                {
-                  key: "default_speed_kmph" as const,
-                  label: "Fallback Speed (km/h)",
-                },
-                {
-                  key: "stay_alert_hours" as const,
-                  label: "Stay Alert Threshold (hours)",
-                },
-                {
-                  key: "max_booking_fee" as const,
-                  label: "Max Private Booking Fee (INR)",
-                },
-              ].map((field) => (
-                <div key={field.key}>
+                {[
+                  {
+                    key: "arrival_grace_minutes" as const,
+                    label: "Arrival Grace Period (minutes)",
+                  },
+                  {
+                    key: "default_speed_kmph" as const,
+                    label: "Fallback Speed (km/h)",
+                  },
+                  {
+                    key: "stay_alert_hours" as const,
+                    label: "Stay Alert Threshold (hours)",
+                  },
+                  {
+                    key: "max_booking_fee" as const,
+                    label: "Max Private Booking Fee (INR)",
+                  },
+                ].map((field) => (
+                  <div key={field.key}>
+                    <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
+                      {field.label}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={settings[field.key]}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          [field.key]: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
+                    />
+                  </div>
+                ))}
+
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="w-full rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
+                >
+                  {savingSettings ? "Saving..." : "Save Settings"}
+                </button>
+              </form>
+
+              <form
+                onSubmit={handleApplyGlobalFees}
+                className="h-fit space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl"
+              >
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+                    Global Booking Fee &amp; Commission %
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+                    Bulk-updates all private hospital beds. Government hospitals
+                    stay Free (₹0 / 0%).
+                  </p>
+                </div>
+
+                <div>
                   <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
-                    {field.label}
+                    Private Bed Booking Fee (INR)
                   </label>
                   <input
                     type="number"
                     min={0}
+                    max={100000}
                     required
-                    value={settings[field.key]}
+                    value={globalFees.bookingFee}
                     onChange={(e) =>
-                      setSettings((prev) => ({
+                      setGlobalFees((prev) => ({
                         ...prev,
-                        [field.key]: Number(e.target.value),
+                        bookingFee: Number(e.target.value) || 0,
                       }))
                     }
-                    className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2 text-sm focus:border-[#7C3AED] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
-              ))}
 
-              <button
-                type="submit"
-                disabled={savingSettings}
-                className="w-full rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
-              >
-                {savingSettings ? "Saving..." : "Save Settings"}
-              </button>
-            </form>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
+                    Platform Commission (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    required
+                    value={globalFees.commissionPercent}
+                    onChange={(e) =>
+                      setGlobalFees((prev) => ({
+                        ...prev,
+                        commissionPercent: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={applyingGlobalFees}
+                  className="w-full rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
+                >
+                  {applyingGlobalFees
+                    ? "Applying..."
+                    : "Apply to All Private Hospitals"}
+                </button>
+              </form>
+            </div>
 
             <form
               onSubmit={handleSavePolicy}
-              className="space-y-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs"
+              className="space-y-4 rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
@@ -1040,7 +1359,7 @@ export function AdminDashboardClient({
                       onClick={() => setActivePolicySlug(item.slug)}
                       className={`rounded-lg border px-3 py-1 text-xs font-semibold transition ${
                         activePolicySlug === item.slug
-                          ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                          ? "border-[#7C3AED] bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                           : "border-slate-200 bg-slate-100 text-[#64748B] hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       }`}
                     >
@@ -1067,7 +1386,7 @@ export function AdminDashboardClient({
                       },
                     }))
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3.5 py-2 text-sm focus:border-[#7C3AED] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2 text-sm focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
 
@@ -1089,7 +1408,7 @@ export function AdminDashboardClient({
                       },
                     }))
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-800 p-3 text-sm focus:border-[#7C3AED] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 p-3 text-sm focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
 
@@ -1104,7 +1423,7 @@ export function AdminDashboardClient({
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="rounded-xl bg-[#7C3AED] px-5 py-2 text-sm font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+                  className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
                 >
                   Publish Policy
                 </button>
@@ -1126,7 +1445,7 @@ export function AdminDashboardClient({
                   onClick={() => setMessageSubTab("open")}
                   className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
                     messageSubTab === "open"
-                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      ? "border-[#7C3AED] bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                       : "border-[#E2E8F0] bg-slate-50 text-[#0F172A] hover:bg-slate-100 dark:hover:bg-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                   }`}
                 >
@@ -1137,7 +1456,7 @@ export function AdminDashboardClient({
                   onClick={() => setMessageSubTab("resolved")}
                   className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
                     messageSubTab === "resolved"
-                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      ? "border-[#7C3AED] bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-violet-500/20"
                       : "border-[#E2E8F0] bg-slate-50 text-[#0F172A] hover:bg-slate-100 dark:hover:bg-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                   }`}
                 >
@@ -1183,7 +1502,7 @@ export function AdminDashboardClient({
                             type="button"
                             disabled={resolvingMsgId === m.id}
                             onClick={() => void handleResolveMessage(m.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
+                            className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             {resolvingMsgId === m.id
@@ -1255,10 +1574,10 @@ export function AdminDashboardClient({
                       type: e.target.value as "government" | "private",
                     }))
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
-                  <option value="private">Private</option>
-                  <option value="government">Government (Free)</option>
+                  <option value="private" className="dark:bg-slate-900 dark:text-slate-100">Private</option>
+                  <option value="government" className="dark:bg-slate-900 dark:text-slate-100">Government (Free)</option>
                 </select>
               </div>
 
@@ -1377,7 +1696,7 @@ export function AdminDashboardClient({
                 <MapPinPicker
                   lat={Number(newHospital.latitude) || 26.2183}
                   lng={Number(newHospital.longitude) || 78.1828}
-                  markerLabel="Hospital"
+                  zoom={14}
                   heightClass="h-48"
                   onChange={(lat, lng) =>
                     setNewHospital((p) => ({
@@ -1459,7 +1778,7 @@ export function AdminDashboardClient({
               <button
                 type="submit"
                 disabled={creating}
-                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+                className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
               >
                 {creating ? "Creating..." : "Create Hospital"}
               </button>
@@ -1468,152 +1787,123 @@ export function AdminDashboardClient({
         </div>
       ) : null}
 
-      {/* Edit Hospital Fees & Commission Modal */}
-      {editingHospital ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+      {/* Global Pricing Modal */}
+      {showGlobalPricingModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
-            onSubmit={handleSaveHospitalFees}
-            className="w-full max-w-2xl space-y-4 rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl"
+            onSubmit={handleApplyGlobalFees}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900 dark:backdrop-blur-xl"
           >
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
+              <Sliders className="h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
               <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
-                Fees & Commission — {editingHospital.name}
+                Global Pricing Settings
               </h2>
             </div>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Updates platform defaults in{" "}
+              <code className="font-mono">platform_settings</code> and applies
+              the advance booking fee &amp; commission % across all hospitals
+              (Government hospitals remain ₹0 free).
+            </p>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
-                Hospital Default Booking Fee (INR)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={editingHospital.bookingFee}
-                onChange={(e) =>
-                  setEditingHospital((prev) =>
-                    prev
-                      ? { ...prev, bookingFee: Number(e.target.value) || 0 }
-                      : null
-                  )
-                }
-                className="w-40 rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="space-y-2">
-              {editingHospital.beds.map((b) => (
-                <div
-                  key={b.bedTypeId}
-                  className="grid items-center gap-3 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-xs sm:grid-cols-4"
-                >
-                  <span className="font-bold text-[#0F172A] dark:text-slate-100">{b.name}</span>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[#64748B] dark:text-slate-400">Booking Fee (₹)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={b.bookingFee}
-                      onChange={(e) =>
-                        setEditingHospital((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                beds: prev.beds.map((row) =>
-                                  row.bedTypeId === b.bedTypeId
-                                    ? {
-                                        ...row,
-                                        bookingFee: Number(e.target.value) || 0,
-                                      }
-                                    : row
-                                ),
-                              }
-                            : null
-                        )
-                      }
-                      className="rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[#64748B] dark:text-slate-400">Daily Charge (₹)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={b.dailyCharge ?? ""}
-                      placeholder="Optional"
-                      onChange={(e) =>
-                        setEditingHospital((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                beds: prev.beds.map((row) =>
-                                  row.bedTypeId === b.bedTypeId
-                                    ? {
-                                        ...row,
-                                        dailyCharge:
-                                          e.target.value === ""
-                                            ? null
-                                            : Number(e.target.value) || 0,
-                                      }
-                                    : row
-                                ),
-                              }
-                            : null
-                        )
-                      }
-                      className="rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[#64748B] dark:text-slate-400">Commission (%)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.5"
-                      value={b.commissionPercent}
-                      onChange={(e) =>
-                        setEditingHospital((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                beds: prev.beds.map((row) =>
-                                  row.bedTypeId === b.bedTypeId
-                                    ? {
-                                        ...row,
-                                        commissionPercent:
-                                          Number(e.target.value) || 0,
-                                      }
-                                    : row
-                                ),
-                              }
-                            : null
-                        )
-                      }
-                      className="rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5"
-                    />
-                  </label>
-                </div>
-              ))}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+                  Default Booking Fee (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={globalFees.bookingFee}
+                  onChange={(e) =>
+                    setGlobalFees((prev) => ({
+                      ...prev,
+                      bookingFee: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+                  Default Commission (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={globalFees.commissionPercent}
+                  onChange={(e) =>
+                    setGlobalFees((prev) => ({
+                      ...prev,
+                      commissionPercent: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditingHospital(null)}
-                className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 px-4 py-2 text-xs font-semibold text-[#64748B] dark:text-slate-400"
+                onClick={() => setShowGlobalPricingModal(false)}
+                className="rounded-xl border border-slate-200/80 px-4 py-2 text-xs font-semibold text-[#64748B] dark:border-slate-700 dark:text-slate-300"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={savingFees}
-                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-60"
+                disabled={applyingGlobalFees}
+                className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-500/20 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60"
               >
-                {savingFees ? "Saving..." : "Save Fees & Commission"}
+                {applyingGlobalFees ? "Applying..." : "Apply Global Pricing"}
               </button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {/* Delete Hospital Confirmation Modal */}
+      {deletingHospital ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900">
+            <div className="flex items-center gap-2 text-[#E04F5F]">
+              <Trash2 className="h-5 w-5" />
+              <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+                Delete {deletingHospital.name}?
+              </h2>
+            </div>
+            <p className="text-xs leading-relaxed text-[#64748B] dark:text-slate-300">
+              {deletingHospital.bookingsCount > 0
+                ? `This hospital has ${deletingHospital.bookingsCount} historical booking(s), so it will be soft-deleted (marked inactive and unverified) to preserve patient & billing records.`
+                : "This hospital has no bookings and will be permanently deleted from the directory."}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeletingHospital(null)}
+                disabled={deletingHospitalBusy}
+                className="rounded-xl border border-slate-200/80 px-4 py-2 text-xs font-semibold text-[#64748B] dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingHospitalBusy}
+                onClick={() => void handleDeleteHospital()}
+                className="rounded-xl bg-[#E04F5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C83E4D] disabled:opacity-60"
+              >
+                {deletingHospitalBusy
+                  ? "Removing..."
+                  : deletingHospital.bookingsCount > 0
+                    ? "Confirm Soft-Delete"
+                    : "Confirm Permanent Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

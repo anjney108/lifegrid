@@ -108,19 +108,13 @@ function buildNormalizedBeds(
     daily_charge: Prisma.Decimal | number | string | null;
     updatedAt: Date;
   }>,
-  hospitalType: HospitalType | "government" | "private",
-  hospitalDefaultBookingFee: number
+  hospitalType: HospitalType | "government" | "private"
 ): BedInventoryDTO[] {
   const byType = new Map(rows.map((r) => [r.bedTypeId, r]));
   return allBedTypes.map((bt) => {
     const match = byType.get(bt.id);
     const bedFee = match ? toNumber(match.booking_fee, 0) : 0;
-    const effectiveFee =
-      hospitalType === "private"
-        ? bedFee > 0
-          ? bedFee
-          : hospitalDefaultBookingFee
-        : 0;
+    const effectiveFee = hospitalType === "private" ? bedFee : 0;
     return {
       bedTypeId: bt.id,
       slug: bt.slug,
@@ -219,8 +213,7 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
       const normalizedBeds = buildNormalizedBeds(
         allBedTypes,
         bedsByHospital.get(row.id) ?? [],
-        hType,
-        row.booking_fee
+        hType
       );
       return {
         id: row.id,
@@ -293,8 +286,7 @@ export async function queryPublicHospitals(params: HospitalSearchParams) {
       const normalizedBeds = buildNormalizedBeds(
         allBedTypes,
         row.hospitalBeds,
-        row.type,
-        row.bookingFee
+        row.type
       );
       return {
         id: row.id,
@@ -440,8 +432,7 @@ export async function getPublicHospitalById(id: string) {
   const normalizedBeds = buildNormalizedBeds(
     allBedTypes,
     hospital.hospitalBeds,
-    hospital.type,
-    hospital.bookingFee
+    hospital.type
   );
 
   return {

@@ -132,6 +132,17 @@ export async function POST(req: NextRequest) {
             },
           });
 
+          if (booking.hospital.userId) {
+            await tx.notification.create({
+              data: {
+                userId: booking.hospital.userId,
+                bookingId: booking.id,
+                title: `UTR Submitted: ${booking.bedType.name} Request`,
+                message: `${booking.patientName} (${booking.patientPhone}) submitted UPI UTR ${cleanUtr} (pending admin verification).`,
+              },
+            });
+          }
+
           await tx.notification.create({
             data: {
               userId: auth.user.id,
@@ -140,6 +151,15 @@ export async function POST(req: NextRequest) {
               message: `Your UPI UTR (${cleanUtr}) for ${booking.hospital.name} is pending admin verification.`,
             },
           });
+        });
+
+        await publishBookingUpdate({
+          bookingId: booking.id,
+          hospitalId: booking.hospitalId,
+          patientId: auth.user.id,
+          status: booking.status,
+          isEmergency: booking.isEmergency,
+          updatedAt: now.toISOString(),
         });
 
         return jsonOk(
@@ -259,6 +279,15 @@ export async function POST(req: NextRequest) {
             message: `Your final bill UPI UTR (${cleanUtr}) for ${booking.hospital.name} is pending admin verification.`,
           },
         });
+      });
+
+      await publishBookingUpdate({
+        bookingId: booking.id,
+        hospitalId: booking.hospitalId,
+        patientId: auth.user.id,
+        status: booking.status,
+        isEmergency: booking.isEmergency,
+        updatedAt: new Date().toISOString(),
       });
 
       return jsonOk(

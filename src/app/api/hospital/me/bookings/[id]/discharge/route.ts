@@ -1,8 +1,8 @@
-import fs from "node:fs/promises";
-import path from "node:path";
+import zlib from "node:zlib";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
+import { storeUploadedFile } from "@/lib/blobStorage";
 import { toNumber } from "@/lib/geo";
 import { requireHospitalSession } from "@/lib/hospitalScope";
 import { prisma } from "@/lib/prisma";
@@ -11,45 +11,134 @@ import { publishBookingUpdate } from "@/lib/realtime";
 const uuidSchema = z.string().uuid();
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
 
-async function storeDischargePdf(
-  bookingId: string,
-  originalName: string,
-  buffer: Buffer
-): Promise<string> {
-  const safeBase = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
-  const fileName = `${bookingId}-${Date.now()}-${safeBase || "discharge.pdf"}`;
-
-  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-  if (blobToken) {
-    const res = await fetch(
-      `https://blob.vercel-storage.com/documents/${encodeURIComponent(fileName)}`,
-      {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${blobToken}`,
-          "content-type": "application/pdf",
-          "x-add-random-suffix": "0",
-        },
-        body: new Uint8Array(buffer),
-      }
-    );
-    if (!res.ok) {
-      throw new Error("Blob upload failed");
-    }
-    const data = (await res.json()) as { url?: string };
-    if (!data.url) throw new Error("Blob URL missing");
-    return data.url;
+function decodePdfLiteralStrings(chunk: string): string {
+  const parts: string[] = [];
+  // Match parenthesized PDF text literals inside Tj/TJ operators
+  const parenRegex = /\(([^()\\]*(?:\\.[^()\\]*)*)\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = parenRegex.exec(chunk)) !== null) {
+    const inner = match[1] ?? "";
+    const cleaned = inner
+      .replace(/\\n/g, " ")
+      .replace(/\\r/g, " ")
+      .replace(/\\t/g, " ")
+      .replace(/\\\(/g, "(")
+      .replace(/\\\)/g, ")")
+      .replace(/\\\\/g, "\\");
+    parts.push(cleaned);
   }
 
-  const uploadDir = path.join(
-    process.cwd(),
-    "public",
-    "uploads",
-    "documents"
+  // Also decode hex strings <...> commonly used in PDFs
+  const hexRegex = /<([0-9A-Fa-f]{4,})>/g;
+  while ((match = hexRegex.exec(chunk)) !== null) {
+    const hex = match[1] ?? "";
+    if (!hex) continue;
+    if (hex.toUpperCase().startsWith("FEFF")) {
+      let decoded = "";
+      for (let i = 4; i + 3 < hex.length; i += 4) {
+        const code = parseInt(hex.slice(i, i + 4), 16);
+        if (code >= 32 && code < 65535) decoded += String.fromCharCode(code);
+      }
+      if (decoded.trim()) parts.push(decoded);
+    } else if (hex.length % 2 === 0) {
+      let decoded = "";
+      for (let i = 0; i < hex.length; i += 2) {
+        const code = parseInt(hex.slice(i, i + 2), 16);
+        if (code >= 32 && code <= 126) decoded += String.fromCharCode(code);
+      }
+      if (decoded.trim()) parts.push(decoded);
+    }
+  }
+
+  return parts.join(" ");
+}
+
+function extractPdfText(buffer: Buffer): string {
+  const raw = buffer.toString("latin1");
+  const segments: string[] = [];
+
+  // 1. Direct text operators outside compressed streams
+  segments.push(decodePdfLiteralStrings(raw));
+
+  // 2. Decompress FlateDecode streams
+  let searchIdx = 0;
+  while (searchIdx < buffer.length) {
+    const streamStart = buffer.indexOf("stream", searchIdx);
+    if (streamStart === -1) break;
+    let dataStart = streamStart + 6;
+    if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) {
+      dataStart += 2;
+    } else if (buffer[dataStart] === 0x0a || buffer[dataStart] === 0x0d) {
+      dataStart += 1;
+    }
+    const streamEnd = buffer.indexOf("endstream", dataStart);
+    if (streamEnd === -1) break;
+
+    const compressed = buffer.subarray(dataStart, streamEnd);
+    try {
+      const inflated = zlib.inflateSync(compressed).toString("latin1");
+      segments.push(decodePdfLiteralStrings(inflated));
+      // Also capture plain ASCII runs if text isn't parenthesized
+      const asciiWords = inflated.match(/[A-Za-z0-9-]{3,}/g);
+      if (asciiWords) segments.push(asciiWords.join(" "));
+    } catch {
+      try {
+        const inflatedRaw = zlib.inflateRawSync(compressed).toString("latin1");
+        segments.push(decodePdfLiteralStrings(inflatedRaw));
+      } catch {
+        // Non-zlib stream (e.g. image XObject) — ignore
+      }
+    }
+
+    searchIdx = streamEnd + 9;
+  }
+
+  return segments.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function verifyDischargePdfContent(params: {
+  pdfText: string;
+  hospitalName: string;
+  admissionCode: string | null;
+}): { ok: true } | { ok: false; reason: string } {
+  const normalized = params.pdfText.toLowerCase();
+  const alnumCount = normalized.replace(/[^a-z0-9]/g, "").length;
+
+  if (alnumCount < 12) {
+    return {
+      ok: false,
+      reason:
+        "Could not extract text from this PDF (scanned image PDFs are not supported). Please upload a text-based discharge PDF containing the hospital name or patient admission code.",
+    };
+  }
+
+  if (
+    params.admissionCode &&
+    normalized.includes(params.admissionCode.toLowerCase())
+  ) {
+    return { ok: true };
+  }
+
+  const fullHospital = params.hospitalName.toLowerCase().trim();
+  const baseHospital = fullHospital.replace(/\([^)]*\)/g, "").trim();
+  const acronymMatches = [...fullHospital.matchAll(/\(([^)]{2,})\)/g)].map(
+    (m) => (m[1] ?? "").trim()
   );
-  await fs.mkdir(uploadDir, { recursive: true });
-  await fs.writeFile(path.join(uploadDir, fileName), buffer);
-  return `/uploads/documents/${fileName}`;
+
+  if (
+    normalized.includes(fullHospital) ||
+    (baseHospital.length >= 4 && normalized.includes(baseHospital)) ||
+    acronymMatches.some((acr) => acr.length >= 3 && normalized.includes(acr))
+  ) {
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    reason: `Discharge PDF validation failed: document must contain "${params.hospitalName}"${
+      params.admissionCode ? ` or admission code "${params.admissionCode}"` : ""
+    }.`,
+  };
 }
 
 export async function POST(
@@ -102,6 +191,7 @@ export async function POST(
         bedTypeId: true,
         status: true,
         isEmergency: true,
+        admission_code: true,
         commission_percent_applied: true,
         payment: { select: { status: true, amountPaise: true } },
         bedType: { select: { name: true } },
@@ -124,7 +214,24 @@ export async function POST(
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const fileUrl = await storeDischargePdf(booking.id, file.name, buffer);
+    const extractedText = extractPdfText(buffer);
+    const pdfCheck = verifyDischargePdfContent({
+      pdfText: extractedText,
+      hospitalName: scope.hospital.name,
+      admissionCode: booking.admission_code,
+    });
+    if (!pdfCheck.ok) {
+      return jsonError(pdfCheck.reason, 400);
+    }
+
+    const safeBase = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
+    const fileName = `${booking.id}-${Date.now()}-${safeBase || "discharge.pdf"}`;
+    const fileUrl = await storeUploadedFile({
+      folder: "documents",
+      fileName,
+      buffer,
+      contentType: "application/pdf",
+    });
 
     const bedConfig = await prisma.hospitalBed.findUnique({
       where: {
@@ -156,80 +263,82 @@ export async function POST(
       now.getUTCMonth() + 1
     ).padStart(2, "0")}`;
 
-    const result = await prisma.$transaction(async (tx) => {
-      // Discharging keeps available_beds unchanged per business rules.
-      const updatedBooking = await tx.booking.update({
-        where: { id: booking.id },
-        data: {
-          status: "completed",
-          discharged_at: now,
-          final_bill_amount: finalBillAmount,
-          advance_adjusted: advanceAdjusted,
-          patient_due: patientDue,
-          final_payment_status: finalPaymentStatus,
-          commission_percent_applied: commissionPercent,
-          commission_amount: commissionAmount,
-        },
-        select: {
-          id: true,
-          status: true,
-          discharged_at: true,
-          final_bill_amount: true,
-          advance_adjusted: true,
-          patient_due: true,
-          commission_amount: true,
-          updatedAt: true,
-        },
-      });
-
-      const document = await tx.booking_documents.create({
-        data: {
-          booking_id: booking.id,
-          hospital_id: scope.hospital.id,
-          doc_type: "discharge_summary",
-          file_name: file.name,
-          file_url: fileUrl,
-        },
-      });
-
-      await tx.hospital_settlements.upsert({
-        where: {
-          hospital_id_month: {
-            hospital_id: scope.hospital.id,
-            month: monthKey,
-          },
-        },
-        update: {
-          total_bookings: { increment: 1 },
-          total_bill_amount: { increment: finalBillAmount },
-          total_commission_due: { increment: commissionAmount },
-          updated_at: now,
-        },
-        create: {
-          hospital_id: scope.hospital.id,
-          month: monthKey,
-          total_bookings: 1,
-          total_bill_amount: finalBillAmount,
-          total_commission_due: commissionAmount,
-          status: "pending",
-        },
-      });
-
-      if (booking.patientId) {
-        await tx.notification.create({
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const updatedBooking = await tx.booking.update({
+          where: { id: booking.id },
           data: {
-            userId: booking.patientId,
-            bookingId: booking.id,
-            title: "Discharged & Summary Uploaded",
-            message: `${scope.hospital.name} completed your discharge. Final bill: ₹${finalBillAmount.toFixed(
-              2
-            )}, Patient due: ₹${patientDue.toFixed(2)}.`,
+            status: "completed",
+            discharged_at: now,
+            final_bill_amount: finalBillAmount,
+            advance_adjusted: advanceAdjusted,
+            patient_due: patientDue,
+            final_payment_status: finalPaymentStatus,
+            commission_percent_applied: commissionPercent,
+            commission_amount: commissionAmount,
+          },
+          select: {
+            id: true,
+            status: true,
+            discharged_at: true,
+            final_bill_amount: true,
+            advance_adjusted: true,
+            patient_due: true,
+            commission_amount: true,
+            updatedAt: true,
           },
         });
-      }
 
-      return { updatedBooking, document };
-    });
+        const document = await tx.booking_documents.create({
+          data: {
+            booking_id: booking.id,
+            hospital_id: scope.hospital.id,
+            doc_type: "discharge_summary",
+            file_name: file.name,
+            file_url: fileUrl,
+          },
+        });
+
+        await tx.hospital_settlements.upsert({
+          where: {
+            hospital_id_month: {
+              hospital_id: scope.hospital.id,
+              month: monthKey,
+            },
+          },
+          update: {
+            total_bookings: { increment: 1 },
+            total_bill_amount: { increment: finalBillAmount },
+            total_commission_due: { increment: commissionAmount },
+            updated_at: now,
+          },
+          create: {
+            hospital_id: scope.hospital.id,
+            month: monthKey,
+            total_bookings: 1,
+            total_bill_amount: finalBillAmount,
+            total_commission_due: commissionAmount,
+            status: "pending",
+          },
+        });
+
+        if (booking.patientId) {
+          await tx.notification.create({
+            data: {
+              userId: booking.patientId,
+              bookingId: booking.id,
+              title: "Discharged & Summary Uploaded",
+              message: `${scope.hospital.name} completed your discharge. Final bill: ₹${finalBillAmount.toFixed(
+                2
+              )}, Patient due: ₹${patientDue.toFixed(2)}.`,
+            },
+          });
+        }
+
+        return { updatedBooking, document };
+      },
+      { maxWait: 10000, timeout: 15000 }
+    );
 
     await publishBookingUpdate({
       bookingId: booking.id,
@@ -254,7 +363,7 @@ export async function POST(
         document: {
           id: result.document.id,
           fileName: result.document.file_name,
-          fileUrl: result.document.file_url,
+          fileUrl: `/api/documents/${result.document.id}`,
         },
       },
       200

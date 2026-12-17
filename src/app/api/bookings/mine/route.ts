@@ -2,6 +2,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { expireOverdueBookings } from "@/lib/eta";
 import { toNumber } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
+import { getRefundMapForUser } from "@/lib/refunds";
 import { requireSessionUser } from "@/lib/session";
 
 export async function GET() {
@@ -11,7 +12,7 @@ export async function GET() {
 
     await expireOverdueBookings();
 
-    const [bookings, reviews] = await Promise.all([
+    const [bookings, reviews, refundMap] = await Promise.all([
       prisma.booking.findMany({
         where: { patientId: auth.user.id },
         orderBy: { createdAt: "desc" },
@@ -80,6 +81,7 @@ export async function GET() {
         where: { userId: auth.user.id },
         select: { hospitalId: true },
       }),
+      getRefundMapForUser(auth.user.id),
     ]);
 
     const reviewedHospitalIds = new Set(reviews.map((r) => r.hospitalId));
@@ -92,11 +94,7 @@ export async function GET() {
           );
           const bedFee = matchedBed ? toNumber(matchedBed.booking_fee, 0) : 0;
           const resolvedFee =
-            b.hospital.type === "private" && !b.isEmergency
-              ? bedFee > 0
-                ? bedFee
-                : b.hospital.bookingFee
-              : 0;
+            b.hospital.type === "private" && !b.isEmergency ? bedFee : 0;
           const advanceFeeDue =
             resolvedFee > 0 && (!b.payment || b.payment.status !== "paid")
               ? resolvedFee
@@ -151,10 +149,12 @@ export async function GET() {
               id: d.id,
               docType: d.doc_type,
               fileName: d.file_name,
-              fileUrl: d.file_url,
+              fileUrl: `/api/documents/${d.id}`,
               uploadedAt: d.uploaded_at.toISOString(),
             })),
             hasReviewedHospital: reviewedHospitalIds.has(b.hospitalId),
+            refundStatus: refundMap.get(b.id)?.status ?? null,
+            refundReason: refundMap.get(b.id)?.reason ?? null,
             createdAt: b.createdAt.toISOString(),
             updatedAt: b.updatedAt.toISOString(),
           };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,9 +17,11 @@ import {
   Mail,
   MapPin,
   Phone,
+  Plus,
   ShieldCheck,
   User,
 } from "lucide-react";
+import { BackButton } from "@/components/layout/BackButton";
 
 export interface ProfileUser {
   id: string;
@@ -31,6 +33,15 @@ export interface ProfileUser {
   avatarUrl: string | null;
   city: string | null;
   emergencyContact: string | null;
+  createdAt: string;
+}
+
+export interface ProfileMedicalRecord {
+  id: string;
+  title: string;
+  notes: string;
+  fileName: string | null;
+  fileUrl: string | null;
   createdAt: string;
 }
 
@@ -58,6 +69,15 @@ export interface ProfileBookingSummary {
     fileUrl: string;
     uploadedAt: string;
   }>;
+  createdAt: string;
+}
+
+export interface ProfileMedicalRecord {
+  id: string;
+  title: string;
+  notes: string;
+  fileName: string | null;
+  fileUrl: string | null;
   createdAt: string;
 }
 
@@ -89,9 +109,11 @@ function formatRupees(amount: number): string {
 export function ProfileClient({
   initialUser,
   initialBookings,
+  initialRecords = [],
 }: {
   initialUser: ProfileUser;
   initialBookings: ProfileBookingSummary[];
+  initialRecords?: ProfileMedicalRecord[];
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -113,10 +135,21 @@ export function ProfileClient({
 
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [records, setRecords] = useState<ProfileMedicalRecord[]>(initialRecords);
+  const [recordTitle, setRecordTitle] = useState("");
+  const [recordNotes, setRecordNotes] = useState("");
+  const [recordFile, setRecordFile] = useState<File | null>(null);
+  const [savingRecord, setSavingRecord] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!feedback || feedback.type !== "success") return;
+    const t = window.setTimeout(() => setFeedback(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [feedback]);
 
   const isLocalAuth = user.authProvider === "local";
 
@@ -248,10 +281,54 @@ export function ProfileClient({
     }
   }
 
+  async function handleAddRecord(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFeedback(null);
+    setSavingRecord(true);
+    try {
+      const formData = new FormData();
+      formData.append("title", recordTitle.trim());
+      formData.append("notes", recordNotes.trim());
+      if (recordFile) formData.append("file", recordFile);
+
+      const res = await fetch("/api/profile/records", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        record?: ProfileMedicalRecord;
+        error?: string;
+      };
+      if (!res.ok || !data.record) {
+        setFeedback({
+          type: "error",
+          text: data.error ?? "Unable to save medical record.",
+        });
+        return;
+      }
+
+      setRecords((prev) => [data.record!, ...prev]);
+      setRecordTitle("");
+      setRecordNotes("");
+      setRecordFile(null);
+      setFeedback({ type: "success", text: "Medical record saved." });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Network error saving medical record.",
+      });
+    } finally {
+      setSavingRecord(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div>
+        <BackButton fallbackHref="/" />
+      </div>
       {/* Header Card */}
-      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900">
+      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:flex-row sm:items-center dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl">
         <div className="flex items-center gap-4">
           <div className="relative">
             {user.avatarUrl ? (
@@ -318,7 +395,7 @@ export function ProfileClient({
 
         <Link
           href="/my-bookings"
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9]"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98]"
         >
           My Bookings
           <ArrowRight className="h-4 w-4" />
@@ -328,22 +405,32 @@ export function ProfileClient({
       {feedback ? (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
             feedback.type === "success"
-              ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-300"
-              : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+              ? "border-purple-200 bg-purple-50 text-[#7C3AED] dark:border-violet-800 dark:bg-violet-950/80 dark:text-violet-200"
+              : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-200"
           }`}
         >
-          {feedback.type === "success" ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-          ) : null}
-          <span>{feedback.text}</span>
+          <div className="flex items-center gap-2">
+            {feedback.type === "success" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : null}
+            <span>{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss notification"
+            className="shrink-0 rounded-lg px-1.5 py-0.5 text-base font-semibold leading-none opacity-75 transition hover:opacity-100"
+          >
+            ×
+          </button>
         </div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Profile Form */}
-        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-5 dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl">
           <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
             Account Details
           </h2>
@@ -509,7 +596,7 @@ export function ProfileClient({
             <button
               type="submit"
               disabled={saving}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
             >
               {saving ? (
                 <>
@@ -524,7 +611,7 @@ export function ProfileClient({
         </section>
 
         {/* Booking & Payment History Summary */}
-        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-7 dark:border-slate-800 dark:bg-slate-900">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-7 dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
@@ -609,7 +696,7 @@ export function ProfileClient({
                       </div>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-[#64748B] dark:border-slate-800 dark:text-slate-400">
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-xs tabular-nums text-[#64748B] dark:border-white/10 dark:text-slate-400">
                       {b.payment ? (
                         <span className="inline-flex items-center gap-1">
                           <CreditCard className="h-3.5 w-3.5 text-[#7C3AED] dark:text-purple-400" />
@@ -658,6 +745,104 @@ export function ProfileClient({
           )}
         </section>
       </div>
+
+      {/* Optional Medical Records Section */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl">
+        <div>
+          <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
+            Medical Records (Optional)
+          </h2>
+          <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+            Keep allergies, prescriptions, or past medical summary PDFs handy
+            for quick admissions.
+          </p>
+        </div>
+
+        <div className="mt-5 grid gap-6 lg:grid-cols-12">
+          <form onSubmit={handleAddRecord} className="space-y-3 lg:col-span-5">
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              value={recordTitle}
+              onChange={(e) => setRecordTitle(e.target.value)}
+              placeholder="Record title (e.g. Blood Group & Allergies)"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={recordNotes}
+              onChange={(e) => setRecordNotes(e.target.value)}
+              placeholder="Notes (medications, conditions, allergies...)"
+              className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(e) => setRecordFile(e.target.files?.[0] ?? null)}
+              className="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+            />
+            <button
+              type="submit"
+              disabled={savingRecord}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-500/20 transition-all duration-200 hover:from-violet-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-60"
+            >
+              {savingRecord ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" />
+              )}
+              {savingRecord ? "Saving..." : "Add Medical Record"}
+            </button>
+          </form>
+
+          <div className="space-y-3 lg:col-span-7">
+            {records.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-[#64748B] dark:border-slate-700 dark:text-slate-400">
+                No medical records uploaded yet.
+              </div>
+            ) : (
+              records.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="rounded-xl border border-slate-200/80 p-4 dark:border-white/10"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                      {rec.title}
+                    </h3>
+                    <span className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      {new Date(rec.createdAt).toLocaleDateString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </span>
+                  </div>
+                  {rec.notes ? (
+                    <p className="mt-1.5 text-xs text-[#64748B] dark:text-slate-300">
+                      {rec.notes}
+                    </p>
+                  ) : null}
+                  {rec.fileUrl ? (
+                    <a
+                      href={rec.fileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-[#7C3AED] hover:bg-[#F5F3FF] dark:border-slate-700 dark:bg-slate-800 dark:text-purple-300 dark:hover:bg-purple-950/40"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      {rec.fileName ?? "View PDF"}
+                    </a>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
