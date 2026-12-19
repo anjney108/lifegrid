@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Activity, HeartPulse, Siren, Wind } from "lucide-react";
+import { Activity, HeartPulse, Siren } from "lucide-react";
 import { useLiveBeds } from "@/hooks/useLiveBeds";
 import type { LiveNetworkStatsDTO } from "@/lib/hospitalQueries";
 import { LiveDot } from "./LiveDot";
@@ -25,14 +25,6 @@ function getCardMeta(slug: string) {
         accent:
           "bg-violet-50 text-violet-700 ring-1 ring-violet-200/80 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30",
         ringColor: "bg-violet-600 dark:bg-violet-400",
-      };
-    case "oxygen":
-      return {
-        label: "Oxygen Beds",
-        icon: Wind,
-        accent:
-          "bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30",
-        ringColor: "bg-sky-500",
       };
     case "ventilator":
     default:

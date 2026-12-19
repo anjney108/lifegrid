@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   Siren,
   Star,
-  Wind,
 } from "lucide-react";
 import { QuickRequestForm } from "@/components/forms/QuickRequestForm";
 import { HomeHeroSearch } from "@/components/hospital/HomeHeroSearch";
@@ -143,13 +142,6 @@ export default async function HomePage() {
             Ventilator
           </div>
           <div
-            className="absolute bottom-14 left-[10%] hidden items-center gap-2 rounded-2xl border border-purple-300 bg-white/80 px-3 py-2 text-xs font-bold text-purple-700 shadow-xs md:flex dark:border-purple-700 dark:bg-slate-900/80 dark:text-purple-300"
-            style={{ animation: "heroFloat 5.8s ease-in-out infinite 1.4s" }}
-          >
-            <Wind className="h-4 w-4" />
-            Oxygen Bed
-          </div>
-          <div
             className="absolute bottom-14 right-[10%] hidden items-center gap-2 rounded-2xl border border-rose-300 bg-white/80 px-3 py-2 text-xs font-bold text-[#E04F5F] shadow-xs md:flex dark:border-rose-700 dark:bg-slate-900/80 dark:text-rose-300"
             style={{ animation: "heroFloat 6.5s ease-in-out infinite 0.4s" }}
           >
@@ -175,7 +167,7 @@ export default async function HomePage() {
             Real-Time Hospital Bed Availability When Every Second Counts
           </h1>
           <p className="mt-4 max-w-2xl text-base text-[#64748B] dark:text-slate-400 sm:text-lg">
-            Compare live ICU, Oxygen, Ventilator, and Emergency beds across
+            Compare live Emergency, ICU, Ventilator, and General beds across
             verified hospitals and raise a bed request in seconds.
           </p>
 

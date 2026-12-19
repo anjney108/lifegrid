@@ -8,6 +8,7 @@ import {
   Building2,
   CheckCircle2,
   DollarSign,
+  ImagePlus,
   Loader2,
   Mail,
   Plus,
@@ -77,6 +78,14 @@ interface AdminSettlement {
   status: string;
   settledAt: string | null;
   hospital: { id: string; name: string; type: string; city: string };
+}
+
+interface GlobalBedPricingItem {
+  bedTypeId: number;
+  slug: string;
+  name: string;
+  bookingFee: number;
+  commissionPercent: number;
 }
 
 interface AdminSettingsState {
@@ -187,11 +196,9 @@ export function AdminDashboardClient({
     stay_alert_hours: 48,
     max_booking_fee: 5000,
   });
-  const [globalFees, setGlobalFees] = useState({
-    bookingFee: 0,
-    commissionPercent: 0,
-  });
+  const [globalBedPricing, setGlobalBedPricing] = useState<GlobalBedPricingItem[]>([]);
   const [applyingGlobalFees, setApplyingGlobalFees] = useState(false);
+  const [uploadingImageId, setUploadingImageId] = useState<string | null>(null);
   const [policies, setPolicies] = useState<Record<string, AdminPolicy>>({
     terms: { slug: "terms", title: "Terms of Service", body: "", version: 1 },
     privacy: { slug: "privacy", title: "Privacy Policy", body: "", version: 1 },
@@ -272,11 +279,15 @@ export function AdminDashboardClient({
       if (stRes.ok) {
         const d = (await stRes.json()) as {
           settings: AdminSettingsState;
-          globalFees?: { bookingFee: number; commissionPercent: number };
+          globalBedPricing?: GlobalBedPricingItem[];
           policies: AdminPolicy[];
         };
         setSettings(d.settings);
-        if (d.globalFees) setGlobalFees(d.globalFees);
+        if (Array.isArray(d.globalBedPricing)) {
+          setGlobalBedPricing(
+            d.globalBedPricing.filter((bp) => bp.slug.toLowerCase() !== "oxygen")
+          );
+        }
         if (d.policies.length > 0) {
           setPolicies((prev) => {
             const next = { ...prev };
@@ -489,8 +500,30 @@ export function AdminDashboardClient({
     }
   }
 
+  function updateGlobalBedRow(
+    bedTypeId: number,
+    field: "bookingFee" | "commissionPercent",
+    rawValue: string
+  ) {
+    const num = Math.max(0, Number(rawValue) || 0);
+    setGlobalBedPricing((prev) =>
+      prev.map((row) =>
+        row.bedTypeId === bedTypeId
+          ? {
+              ...row,
+              [field]: field === "commissionPercent" ? Math.min(100, num) : num,
+            }
+          : row
+      )
+    );
+  }
+
   async function handleApplyGlobalFees(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (globalBedPricing.length === 0) {
+      setBanner({ type: "error", text: "No bed types loaded to update." });
+      return;
+    }
     setApplyingGlobalFees(true);
     setBanner(null);
     try {
@@ -500,8 +533,14 @@ export function AdminDashboardClient({
         body: JSON.stringify({
           kind: "global_fees",
           data: {
-            bookingFee: Number(globalFees.bookingFee) || 0,
-            commissionPercent: Number(globalFees.commissionPercent) || 0,
+            bedPricing: globalBedPricing.map((row) => ({
+              bedTypeId: row.bedTypeId,
+              bookingFee: Math.max(0, Number(row.bookingFee) || 0),
+              commissionPercent: Math.min(
+                100,
+                Math.max(0, Number(row.commissionPercent) || 0)
+              ),
+            })),
           },
         }),
       });
@@ -509,18 +548,54 @@ export function AdminDashboardClient({
       if (!res.ok) {
         setBanner({
           type: "error",
-          text: d.error ?? "Failed to apply global fees.",
+          text: d.error ?? "Failed to apply global pricing.",
         });
         return;
       }
       setShowGlobalPricingModal(false);
       setBanner({
         type: "success",
-        text: "Applied global booking fee & commission to all private hospitals (Govt hospitals kept at ₹0).",
+        text: "Per-bed-type global pricing & commission applied to all private hospitals (Govt hospitals kept at ₹0).",
       });
       await loadAll();
     } finally {
       setApplyingGlobalFees(false);
+    }
+  }
+
+  async function handleUploadHospitalImage(
+    hospital: AdminHospital,
+    file: File
+  ) {
+    setUploadingImageId(hospital.id);
+    setBanner(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/admin/hospitals/${hospital.id}/image`, {
+        method: "POST",
+        body: formData,
+      });
+      const d = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          text: d.error ?? "Failed to upload hospital image.",
+        });
+        return;
+      }
+      setBanner({
+        type: "success",
+        text: `Updated photo for ${hospital.name}.`,
+      });
+      await loadAll();
+    } catch {
+      setBanner({
+        type: "error",
+        text: "Network error while uploading hospital image.",
+      });
+    } finally {
+      setUploadingImageId(null);
     }
   }
 
@@ -857,6 +932,28 @@ export function AdminDashboardClient({
                       >
                         {h.isVerified ? "Unverify" : "Verify"}
                       </button>
+                      <label
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200/80 px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50 dark:border-white/10 dark:text-slate-100 dark:hover:bg-slate-800"
+                        title="Upload hospital photo (JPG, PNG, WebP, max 5 MB)"
+                      >
+                        {uploadingImageId === h.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <ImagePlus className="h-3.5 w-3.5" />
+                        )}
+                        {uploadingImageId === h.id ? "Uploading..." : "Photo"}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="sr-only"
+                          disabled={uploadingImageId === h.id}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (f) void handleUploadHospitalImage(h, f);
+                          }}
+                        />
+                      </label>
                       <button
                         type="button"
                         onClick={() =>
@@ -913,7 +1010,7 @@ export function AdminDashboardClient({
                   return (
                     <div
                       key={`${p.id}-${p.purpose}`}
-                      className="flex flex-col justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 sm:flex-row sm:items-center"
+                      className="flex flex-col justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 dark:border-amber-500/30 dark:bg-amber-950/25 sm:flex-row sm:items-center"
                     >
                       <div className="space-y-1 text-xs">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1082,7 +1179,7 @@ export function AdminDashboardClient({
                     key={a.id}
                     className={`rounded-xl border p-4 ${
                       a.isOverStayLimit
-                        ? "border-red-300 bg-red-50/50"
+                        ? "border-red-300 bg-red-50/50 dark:border-rose-500/40 dark:bg-rose-950/35"
                         : "border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl"
                     }`}
                   >
@@ -1121,7 +1218,7 @@ export function AdminDashboardClient({
                     </p>
 
                     {a.stayExtensionReason ? (
-                      <p className="mt-2 rounded-lg bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl px-3 py-2 text-xs text-[#E04F5F] ring-1 ring-red-200">
+                      <p className="mt-2 rounded-lg bg-white px-3 py-2 text-xs text-[#E04F5F] ring-1 ring-red-200 dark:bg-slate-950/80 dark:text-rose-300 dark:ring-rose-500/30">
                         <strong>Stay Extension Reason:</strong>{" "}
                         {a.stayExtensionReason}
                       </p>
@@ -1177,8 +1274,8 @@ export function AdminDashboardClient({
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
                               s.status === "paid"
-                                ? "bg-purple-50 text-[#7C3AED] dark:text-purple-400"
-                                : "bg-amber-50 text-amber-700"
+                                ? "bg-purple-50 text-[#7C3AED] dark:bg-purple-950/50 dark:text-purple-300"
+                                : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
                             }`}
                           >
                             {s.status}
@@ -1284,45 +1381,55 @@ export function AdminDashboardClient({
                   </p>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
-                    Private Bed Booking Fee (INR)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100000}
-                    required
-                    value={globalFees.bookingFee}
-                    onChange={(e) =>
-                      setGlobalFees((prev) => ({
-                        ...prev,
-                        bookingFee: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
-                    Platform Commission (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    required
-                    value={globalFees.commissionPercent}
-                    onChange={(e) =>
-                      setGlobalFees((prev) => ({
-                        ...prev,
-                        commissionPercent: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100"
-                  />
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-400">
+                    <span>Bed Type</span>
+                    <span>Fee (₹)</span>
+                    <span>Comm (%)</span>
+                  </div>
+                  {globalBedPricing.map((row) => (
+                    <div
+                      key={row.bedTypeId}
+                      className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-2"
+                    >
+                      <span className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                        {row.name}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100000}
+                        required
+                        aria-label={`${row.name} booking fee`}
+                        value={row.bookingFee}
+                        onChange={(e) =>
+                          updateGlobalBedRow(
+                            row.bedTypeId,
+                            "bookingFee",
+                            e.target.value
+                          )
+                        }
+                        className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100 dark:[color-scheme:dark]"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        required
+                        aria-label={`${row.name} commission percent`}
+                        value={row.commissionPercent}
+                        onChange={(e) =>
+                          updateGlobalBedRow(
+                            row.bedTypeId,
+                            "commissionPercent",
+                            e.target.value
+                          )
+                        }
+                        className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-white/10 dark:bg-slate-950 dark:text-slate-100 dark:[color-scheme:dark]"
+                      />
+                    </div>
+                  ))}
                 </div>
 
                 <button
@@ -1792,58 +1899,69 @@ export function AdminDashboardClient({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleApplyGlobalFees}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900 dark:backdrop-blur-xl"
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900 dark:backdrop-blur-xl"
           >
             <div className="flex items-center gap-2">
               <Sliders className="h-5 w-5 text-[#7C3AED] dark:text-purple-400" />
               <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
-                Global Pricing Settings
+                Global Pricing Settings (Per Bed Type)
               </h2>
             </div>
             <p className="text-xs text-[#64748B] dark:text-slate-400">
-              Updates platform defaults in{" "}
-              <code className="font-mono">platform_settings</code> and applies
-              the advance booking fee &amp; commission % across all hospitals
-              (Government hospitals remain ₹0 free).
+              Set advance booking fee &amp; commission % separately for each bed
+              type. Saved in <code className="font-mono">platform_settings</code>{" "}
+              and applied to all private hospitals (Government stays ₹0 free).
             </p>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
-                  Default Booking Fee (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={globalFees.bookingFee}
-                  onChange={(e) =>
-                    setGlobalFees((prev) => ({
-                      ...prev,
-                      bookingFee: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-400">
+                <span>Bed Type</span>
+                <span>Booking Fee (₹)</span>
+                <span>Commission (%)</span>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
-                  Default Commission (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.5"
-                  value={globalFees.commissionPercent}
-                  onChange={(e) =>
-                    setGlobalFees((prev) => ({
-                      ...prev,
-                      commissionPercent: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </div>
+              {globalBedPricing.map((row) => (
+                <div
+                  key={row.bedTypeId}
+                  className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-2.5"
+                >
+                  <span className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                    {row.name}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    required
+                    aria-label={`${row.name} booking fee`}
+                    value={row.bookingFee}
+                    onChange={(e) =>
+                      updateGlobalBedRow(
+                        row.bedTypeId,
+                        "bookingFee",
+                        e.target.value
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:[color-scheme:dark]"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    required
+                    aria-label={`${row.name} commission percent`}
+                    value={row.commissionPercent}
+                    onChange={(e) =>
+                      updateGlobalBedRow(
+                        row.bedTypeId,
+                        "commissionPercent",
+                        e.target.value
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:[color-scheme:dark]"
+                  />
+                </div>
+              ))}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

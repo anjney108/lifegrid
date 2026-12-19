@@ -280,13 +280,19 @@ export function HospitalDetailClient({
             ) : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-4 text-sm">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#0F172A] dark:text-slate-100">
-                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                {hospital.rating.toFixed(1)}
-                <span className="font-normal text-[#64748B] dark:text-slate-400">
-                  ({hospital.totalReviews} reviews)
+              {hospital.totalReviews > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-[#0F172A] dark:text-slate-100">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                  {hospital.rating.toFixed(1)}
+                  <span className="font-normal text-[#64748B] dark:text-slate-400">
+                    ({hospital.totalReviews} reviews)
+                  </span>
                 </span>
-              </span>
+              ) : (
+                <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+                  No reviews yet
+                </span>
+              )}
               <span className="font-semibold text-[#7C3AED] dark:text-purple-400">
                 {totalOpenBeds} beds open right now
               </span>

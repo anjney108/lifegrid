@@ -188,7 +188,9 @@ export function HospitalDashboardClient({
     text: string;
   } | null>(null);
 
+  const QUEUE_PAGE_SIZE = 5;
   const [tab, setTab] = useState<"active" | "history">("active");
+  const [queuePage, setQueuePage] = useState(1);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -608,6 +610,15 @@ export function HospitalDashboardClient({
   );
 
   const displayedBookings = tab === "active" ? activeBookings : historyBookings;
+  const totalQueuePages = Math.max(
+    1,
+    Math.ceil(displayedBookings.length / QUEUE_PAGE_SIZE)
+  );
+  const safeQueuePage = Math.min(queuePage, totalQueuePages);
+  const paginatedBookings = displayedBookings.slice(
+    (safeQueuePage - 1) * QUEUE_PAGE_SIZE,
+    safeQueuePage * QUEUE_PAGE_SIZE
+  );
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D16]">
@@ -790,7 +801,7 @@ export function HospitalDashboardClient({
         </div>
 
         {/* Main 2-column grid */}
-        <div className="grid gap-8 lg:grid-cols-[1.05fr_1.15fr]">
+        <div className="grid items-start gap-8 lg:grid-cols-[1.05fr_1.15fr]">
           {/* Left: Bed Steppers */}
           <section className="space-y-6">
             <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
@@ -1055,7 +1066,7 @@ export function HospitalDashboardClient({
           </section>
 
           {/* Right: Incoming Requests & History */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
+          <section className="self-start rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/75 dark:backdrop-blur-xl p-6 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <h2 className="text-lg font-bold text-[#0F172A] dark:text-slate-100">
@@ -1069,7 +1080,10 @@ export function HospitalDashboardClient({
               <div className="inline-flex rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-slate-950 p-1 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => setTab("active")}
+                  onClick={() => {
+                    setTab("active");
+                    setQueuePage(1);
+                  }}
                   className={`rounded-lg px-3 py-1.5 transition ${
                     tab === "active"
                       ? "bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl text-[#7C3AED] dark:text-purple-400 shadow-xs"
@@ -1080,7 +1094,10 @@ export function HospitalDashboardClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab("history")}
+                  onClick={() => {
+                    setTab("history");
+                    setQueuePage(1);
+                  }}
                   className={`rounded-lg px-3 py-1.5 transition ${
                     tab === "history"
                       ? "bg-white dark:bg-slate-900/75 dark:backdrop-blur-xl text-[#7C3AED] dark:text-purple-400 shadow-xs"
@@ -1121,7 +1138,7 @@ export function HospitalDashboardClient({
                     : "No completed, rejected, or expired bookings yet."}
                 </div>
               ) : (
-                displayedBookings.map((booking) => {
+                paginatedBookings.map((booking) => {
                   const isBusy = busyBookingId === booking.id;
                   const isRejecting = rejectingId === booking.id;
                   return (
@@ -1433,6 +1450,32 @@ export function HospitalDashboardClient({
                 })
               )}
             </div>
+
+            {displayedBookings.length > QUEUE_PAGE_SIZE ? (
+              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-semibold dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={safeQueuePage <= 1}
+                  onClick={() => setQueuePage((p) => Math.max(1, p - 1))}
+                  className="rounded-xl border border-slate-200/80 px-3 py-1.5 text-[#0F172A] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-slate-100 dark:hover:bg-slate-800"
+                >
+                  ← Prev
+                </button>
+                <span className="tabular-nums text-[#64748B] dark:text-slate-400">
+                  Page {safeQueuePage} of {totalQueuePages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeQueuePage >= totalQueuePages}
+                  onClick={() =>
+                    setQueuePage((p) => Math.min(totalQueuePages, p + 1))
+                  }
+                  className="rounded-xl border border-slate-200/80 px-3 py-1.5 text-[#0F172A] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-slate-100 dark:hover:bg-slate-800"
+                >
+                  Next →
+                </button>
+              </div>
+            ) : null}
           </section>
         </div>
       </main>

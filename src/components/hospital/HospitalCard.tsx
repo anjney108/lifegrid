@@ -133,13 +133,19 @@ export function HospitalCard({
               </p>
 
               <div className="mt-2.5 flex flex-wrap items-center gap-3 text-sm">
-                <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                  {hospital.rating.toFixed(1)}
-                  <span className="font-normal text-slate-500 dark:text-slate-400">
-                    ({hospital.totalReviews} reviews)
+                {hospital.totalReviews > 0 ? (
+                  <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                    <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                    {hospital.rating.toFixed(1)}
+                    <span className="font-normal text-slate-500 dark:text-slate-400">
+                      ({hospital.totalReviews} reviews)
+                    </span>
                   </span>
-                </span>
+                ) : (
+                  <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                    No reviews yet
+                  </span>
+                )}
                 <span className="text-slate-300 dark:text-slate-700">•</span>
                 <span
                   className={`font-medium tabular-nums ${
@@ -225,13 +231,19 @@ export function HospitalCard({
           </p>
 
           <div className="mt-2.5 flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              {hospital.rating.toFixed(1)}
-              <span className="font-normal text-slate-500 dark:text-slate-400">
-                ({hospital.totalReviews})
+            {hospital.totalReviews > 0 ? (
+              <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                {hospital.rating.toFixed(1)}
+                <span className="font-normal text-slate-500 dark:text-slate-400">
+                  ({hospital.totalReviews})
+                </span>
               </span>
-            </span>
+            ) : (
+              <span className="font-medium text-slate-400 dark:text-slate-500">
+                No reviews yet
+              </span>
+            )}
             <span className="tabular-nums text-slate-500 dark:text-slate-400">
               {feeLabel}
             </span>
