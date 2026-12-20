@@ -25,7 +25,11 @@ export async function storeUploadedFile(params: {
     });
     return blob.url;
   }
-
+if (process.env.VERCEL) {
+    throw new Error(
+      "BLOB_READ_WRITE_TOKEN is missing on Vercel. Connect a Vercel Blob store in Project -> Storage."
+    );
+  }
   const uploadDir = path.join(process.cwd(), "public", "uploads", folder);
   await fs.mkdir(uploadDir, { recursive: true });
   await fs.writeFile(path.join(uploadDir, fileName), buffer);

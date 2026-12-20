@@ -462,7 +462,13 @@ export function HospitalDashboardClient({
   async function handleDischargeSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!dischargeTarget || !dischargeFile) return;
-
+if (dischargeFile.size > 4 * 1024 * 1024) {
+      setBookingMessage({
+        type: "error",
+        text: "PDF must be 4 MB or smaller on live deployment.",
+      });
+      return;
+    }
     setDischarging(true);
     setBookingMessage(null);
     try {
@@ -478,10 +484,18 @@ export function HospitalDashboardClient({
           body: formData,
         }
       );
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         error?: string;
         booking?: { patientDue: number; commissionAmount: number };
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        data = {
+          error: `Upload failed (${res.status}): ${rawText.slice(0, 120) || "Server error"}`,
+        };
+      }
 
       if (!res.ok) {
         setBookingMessage({
@@ -1501,7 +1515,11 @@ export function HospitalDashboardClient({
               </strong>
               .
             </p>
-
+           {bookingMessage?.type === "error" ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+                {bookingMessage.text}
+              </div>
+            ) : null}
             <div>
               <label
                 htmlFor="discharge-bill"
@@ -1547,12 +1565,12 @@ export function HospitalDashboardClient({
                 htmlFor="discharge-pdf"
                 className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-100"
               >
-                Discharge Summary PDF (max 5 MB)
+                Discharge Summary (PDF, Image, or DOC/DOCX — max 4 MB)
               </label>
               <input
                 id="discharge-pdf"
                 type="file"
-                accept="application/pdf,.pdf"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/*"
                 required
                 onChange={(e) =>
                   setDischargeFile(e.target.files?.[0] ?? null)

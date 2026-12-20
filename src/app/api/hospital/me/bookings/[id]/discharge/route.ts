@@ -1,4 +1,3 @@
-import zlib from "node:zlib";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
@@ -10,136 +9,6 @@ import { publishBookingUpdate } from "@/lib/realtime";
 
 const uuidSchema = z.string().uuid();
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
-
-function decodePdfLiteralStrings(chunk: string): string {
-  const parts: string[] = [];
-  // Match parenthesized PDF text literals inside Tj/TJ operators
-  const parenRegex = /\(([^()\\]*(?:\\.[^()\\]*)*)\)/g;
-  let match: RegExpExecArray | null;
-  while ((match = parenRegex.exec(chunk)) !== null) {
-    const inner = match[1] ?? "";
-    const cleaned = inner
-      .replace(/\\n/g, " ")
-      .replace(/\\r/g, " ")
-      .replace(/\\t/g, " ")
-      .replace(/\\\(/g, "(")
-      .replace(/\\\)/g, ")")
-      .replace(/\\\\/g, "\\");
-    parts.push(cleaned);
-  }
-
-  // Also decode hex strings <...> commonly used in PDFs
-  const hexRegex = /<([0-9A-Fa-f]{4,})>/g;
-  while ((match = hexRegex.exec(chunk)) !== null) {
-    const hex = match[1] ?? "";
-    if (!hex) continue;
-    if (hex.toUpperCase().startsWith("FEFF")) {
-      let decoded = "";
-      for (let i = 4; i + 3 < hex.length; i += 4) {
-        const code = parseInt(hex.slice(i, i + 4), 16);
-        if (code >= 32 && code < 65535) decoded += String.fromCharCode(code);
-      }
-      if (decoded.trim()) parts.push(decoded);
-    } else if (hex.length % 2 === 0) {
-      let decoded = "";
-      for (let i = 0; i < hex.length; i += 2) {
-        const code = parseInt(hex.slice(i, i + 2), 16);
-        if (code >= 32 && code <= 126) decoded += String.fromCharCode(code);
-      }
-      if (decoded.trim()) parts.push(decoded);
-    }
-  }
-
-  return parts.join(" ");
-}
-
-function extractPdfText(buffer: Buffer): string {
-  const raw = buffer.toString("latin1");
-  const segments: string[] = [];
-
-  // 1. Direct text operators outside compressed streams
-  segments.push(decodePdfLiteralStrings(raw));
-
-  // 2. Decompress FlateDecode streams
-  let searchIdx = 0;
-  while (searchIdx < buffer.length) {
-    const streamStart = buffer.indexOf("stream", searchIdx);
-    if (streamStart === -1) break;
-    let dataStart = streamStart + 6;
-    if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) {
-      dataStart += 2;
-    } else if (buffer[dataStart] === 0x0a || buffer[dataStart] === 0x0d) {
-      dataStart += 1;
-    }
-    const streamEnd = buffer.indexOf("endstream", dataStart);
-    if (streamEnd === -1) break;
-
-    const compressed = buffer.subarray(dataStart, streamEnd);
-    try {
-      const inflated = zlib.inflateSync(compressed).toString("latin1");
-      segments.push(decodePdfLiteralStrings(inflated));
-      // Also capture plain ASCII runs if text isn't parenthesized
-      const asciiWords = inflated.match(/[A-Za-z0-9-]{3,}/g);
-      if (asciiWords) segments.push(asciiWords.join(" "));
-    } catch {
-      try {
-        const inflatedRaw = zlib.inflateRawSync(compressed).toString("latin1");
-        segments.push(decodePdfLiteralStrings(inflatedRaw));
-      } catch {
-        // Non-zlib stream (e.g. image XObject) — ignore
-      }
-    }
-
-    searchIdx = streamEnd + 9;
-  }
-
-  return segments.join(" ").replace(/\s+/g, " ").trim();
-}
-
-function verifyDischargePdfContent(params: {
-  pdfText: string;
-  hospitalName: string;
-  admissionCode: string | null;
-}): { ok: true } | { ok: false; reason: string } {
-  const normalized = params.pdfText.toLowerCase();
-  const alnumCount = normalized.replace(/[^a-z0-9]/g, "").length;
-
-  if (alnumCount < 12) {
-    return {
-      ok: false,
-      reason:
-        "Could not extract text from this PDF (scanned image PDFs are not supported). Please upload a text-based discharge PDF containing the hospital name or patient admission code.",
-    };
-  }
-
-  if (
-    params.admissionCode &&
-    normalized.includes(params.admissionCode.toLowerCase())
-  ) {
-    return { ok: true };
-  }
-
-  const fullHospital = params.hospitalName.toLowerCase().trim();
-  const baseHospital = fullHospital.replace(/\([^)]*\)/g, "").trim();
-  const acronymMatches = [...fullHospital.matchAll(/\(([^)]{2,})\)/g)].map(
-    (m) => (m[1] ?? "").trim()
-  );
-
-  if (
-    normalized.includes(fullHospital) ||
-    (baseHospital.length >= 4 && normalized.includes(baseHospital)) ||
-    acronymMatches.some((acr) => acr.length >= 3 && normalized.includes(acr))
-  ) {
-    return { ok: true };
-  }
-
-  return {
-    ok: false,
-    reason: `Discharge PDF validation failed: document must contain "${params.hospitalName}"${
-      params.admissionCode ? ` or admission code "${params.admissionCode}"` : ""
-    }.`,
-  };
-}
 
 export async function POST(
   req: NextRequest,
@@ -170,14 +39,32 @@ export async function POST(
     if (!(file instanceof File) || file.size === 0) {
       return jsonError("Discharge summary PDF file is required", 400);
     }
-    if (
-      file.type !== "application/pdf" &&
-      !file.name.toLowerCase().endsWith(".pdf")
-    ) {
-      return jsonError("Only PDF files are accepted", 400);
+    const ALLOWED_EXTENSIONS = [
+      ".pdf",
+      ".jpg",
+      ".jpeg",
+      ".png",
+      ".webp",
+      ".doc",
+      ".docx",
+    ];
+    const lowerName = file.name.toLowerCase();
+    const isAllowedType =
+      file.type === "application/pdf" ||
+      file.type.startsWith("image/") ||
+      file.type === "application/msword" ||
+      file.type ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+
+    if (!isAllowedType) {
+      return jsonError(
+        "Only PDF, JPG, PNG, WebP, DOC, or DOCX files are accepted",
+        400
+      );
     }
     if (file.size > MAX_PDF_BYTES) {
-      return jsonError("PDF file must be 5 MB or smaller", 400);
+      return jsonError("File must be 5 MB or smaller", 400);
     }
 
     const booking = await prisma.booking.findFirst({
@@ -214,23 +101,13 @@ export async function POST(
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const extractedText = extractPdfText(buffer);
-    const pdfCheck = verifyDischargePdfContent({
-      pdfText: extractedText,
-      hospitalName: scope.hospital.name,
-      admissionCode: booking.admission_code,
-    });
-    if (!pdfCheck.ok) {
-      return jsonError(pdfCheck.reason, 400);
-    }
-
     const safeBase = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
     const fileName = `${booking.id}-${Date.now()}-${safeBase || "discharge.pdf"}`;
     const fileUrl = await storeUploadedFile({
       folder: "documents",
       fileName,
       buffer,
-      contentType: "application/pdf",
+      contentType: file.type || "application/octet-stream",
     });
 
     const bedConfig = await prisma.hospitalBed.findUnique({

@@ -45,7 +45,21 @@ export async function POST(
         409
       );
     }
-
+if (existingUser) {
+      const linkedOther = await prisma.hospital.findFirst({
+        where: {
+          userId: existingUser.id,
+          id: { not: hospital.id },
+        },
+        select: { name: true },
+      });
+      if (linkedOther) {
+        return jsonError(
+          `This email is already assigned to "${linkedOther.name}". Use a different email.`,
+          409
+        );
+      }
+    }
     const passwordHash = await hashPassword(operatorPassword);
 
     const operator = await prisma.$transaction(async (tx) => {
@@ -67,14 +81,7 @@ export async function POST(
         select: { id: true, name: true, email: true },
       });
 
-      // Keep 1:1 user_id mapping clean if this operator was linked elsewhere
-      await tx.hospital.updateMany({
-        where: {
-          userId: user.id,
-          id: { not: hospital.id },
-        },
-        data: { userId: null },
-      });
+     
 
       await tx.hospital.update({
         where: { id: hospital.id },
