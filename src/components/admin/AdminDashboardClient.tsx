@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   DollarSign,
   ImagePlus,
+  KeyRound,
   Loader2,
   Mail,
   Plus,
@@ -232,7 +233,15 @@ export function AdminDashboardClient({
     operatorEmail: "",
     operatorPassword: "",
   });
-
+// Assign / change operator login modal
+  const [operatorModalHospital, setOperatorModalHospital] =
+    useState<AdminHospital | null>(null);
+  const [operatorForm, setOperatorForm] = useState({
+    operatorName: "",
+    operatorEmail: "",
+    operatorPassword: "",
+  });
+  const [assigningOperator, setAssigningOperator] = useState(false);
   // Selected policy editor
   const [activePolicySlug, setActivePolicySlug] = useState<
     "terms" | "privacy" | "refund-policy"
@@ -371,7 +380,47 @@ export function AdminDashboardClient({
       setCreating(false);
     }
   }
+function openOperatorModal(hospital: AdminHospital) {
+    setOperatorModalHospital(hospital);
+    setOperatorForm({
+      operatorName: hospital.operator?.name ?? `${hospital.name} Desk`,
+      operatorEmail: hospital.operator?.email ?? "",
+      operatorPassword: "",
+    });
+  }
 
+  async function handleAssignOperator(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!operatorModalHospital) return;
+    setAssigningOperator(true);
+    setBanner(null);
+    try {
+      const res = await fetch(
+        `/api/admin/hospitals/${operatorModalHospital.id}/operator`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(operatorForm),
+        }
+      );
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          text: data.error ?? "Unable to assign hospital login.",
+        });
+        return;
+      }
+      setBanner({
+        type: "success",
+        text: `Login saved for ${operatorModalHospital.name} (${operatorForm.operatorEmail}).`,
+      });
+      setOperatorModalHospital(null);
+      await loadAll();
+    } finally {
+      setAssigningOperator(false);
+    }
+  }
   async function handleDeleteHospital() {
     if (!deletingHospital) return;
     setDeletingHospitalBusy(true);
@@ -954,6 +1003,14 @@ export function AdminDashboardClient({
                           }}
                         />
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => openOperatorModal(h)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-[#7C3AED] hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:bg-violet-950/70"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {h.operator ? "Change Login" : "Assign Login"}
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -2021,6 +2078,98 @@ export function AdminDashboardClient({
                     : "Confirm Permanent Delete"}
               </button>
             </div>
+          </div>
+        </div>
+      ) : null}
+      {operatorModalHospital ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900">
+            <h3 className="text-base font-bold text-[#0F172A] dark:text-slate-100">
+              {operatorModalHospital.operator
+                ? "Change Hospital Login"
+                : "Assign Hospital Login"}
+            </h3>
+            <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+              {operatorModalHospital.name} ({operatorModalHospital.city})
+            </p>
+
+            <form onSubmit={handleAssignOperator} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+                  Operator Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={operatorForm.operatorName}
+                  onChange={(e) =>
+                    setOperatorForm((p) => ({
+                      ...p,
+                      operatorName: e.target.value,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+                  Operator Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={operatorForm.operatorEmail}
+                  onChange={(e) =>
+                    setOperatorForm((p) => ({
+                      ...p,
+                      operatorEmail: e.target.value,
+                    }))
+                  }
+                  placeholder="desk@hospital.in"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+                  Password (min 8 chars)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={operatorForm.operatorPassword}
+                  onChange={(e) =>
+                    setOperatorForm((p) => ({
+                      ...p,
+                      operatorPassword: e.target.value,
+                    }))
+                  }
+                  placeholder="Minimum 8 characters"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#7C3AED] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={assigningOperator}
+                  onClick={() => setOperatorModalHospital(null)}
+                  className="rounded-xl border border-slate-200/80 px-4 py-2 text-xs font-semibold text-[#64748B] dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={assigningOperator}
+                  className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60"
+                >
+                  {assigningOperator ? "Saving..." : "Save Login"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       ) : null}

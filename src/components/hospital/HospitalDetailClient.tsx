@@ -149,7 +149,14 @@ export function HospitalDetailClient({
       router.push(`/login?next=/hospitals/${hospital.id}`);
       return;
     }
-
+if (
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(patientPhone.trim())
+    ) {
+      setSubmitError(
+        "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210)."
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/bookings", {
@@ -518,6 +525,7 @@ export function HospitalDetailClient({
                 id="req-patient-phone"
                 type="tel"
                 required
+                maxLength={16}
                 value={patientPhone}
                 onChange={(e) => setPatientPhone(e.target.value)}
                 placeholder="+91 98765 43210"

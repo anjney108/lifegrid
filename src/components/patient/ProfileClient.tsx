@@ -226,7 +226,16 @@ export function ProfileClient({
       });
       return;
     }
-
+if (
+      phone.trim() &&
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(phone.trim())
+    ) {
+      setFeedback({
+        type: "error",
+        text: "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210).",
+      });
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch("/api/profile", {
@@ -473,6 +482,7 @@ export function ProfileClient({
                 <input
                   id="profile-phone"
                   type="tel"
+                  maxLength={16}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98765 43210"

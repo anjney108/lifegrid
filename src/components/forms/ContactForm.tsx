@@ -17,6 +17,15 @@ export function ContactForm() {
     e.preventDefault();
     setError(null);
     setSuccess(null);
+    if (
+      phone.trim() &&
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(phone.trim())
+    ) {
+      setError(
+        "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210)."
+      );
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -116,6 +125,7 @@ export function ContactForm() {
           <input
             id="contact-phone"
             type="tel"
+            maxLength={16}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+91 98765 43210"

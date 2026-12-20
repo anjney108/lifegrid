@@ -48,8 +48,12 @@ export function QuickRequestForm({
       setError("Please enter the patient's full name.");
       return;
     }
-    if (!/^[+]?[\d\s()-]{7,20}$/.test(patientPhone.trim())) {
-      setError("Please enter a valid contact phone number.");
+    if (
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(patientPhone.trim())
+    ) {
+      setError(
+        "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210)."
+      );
       return;
     }
     setError(null);
@@ -207,8 +211,9 @@ export function QuickRequestForm({
               <input
                 id="quick-phone"
                 type="tel"
+                maxLength={16}
                 value={patientPhone}
-                onChange={(e) => setPatientPhone(e.target.value)}
+                onChange={(e) => setPatientPhone(e.target.value.replace(/[^\d+\s-]/g, ""))}
                 placeholder="+91 98765 43210"
                 className="w-full rounded-xl border border-slate-200/80 dark:border-white/10 py-2.5 pl-10 pr-3 text-sm text-[#0F172A] dark:text-slate-100 focus:border-[#7C3AED] focus:outline-none"
               />

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-const phoneRegex = /^[+]?[\d\s()-]{7,20}$/;
-
+const phoneRegex = /^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/;
+const hospitalPhoneRegex = /^[+]?[\d\s()-]{7,20}$/;
 export const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(120),
   email: z.string().trim().email("Valid email is required").toLowerCase(),
@@ -97,7 +97,7 @@ export const createHospitalAdminSchema = z.object({
   type: z.enum(["government", "private"]),
   registrationNumber: z.string().trim().max(100).optional(),
   hospitalEmail: z.string().trim().email().toLowerCase().optional().or(z.literal("")),
-  phone: z.string().trim().regex(phoneRegex, "Valid hospital phone is required"),
+  phone: z.string().trim().regex(hospitalPhoneRegex, "Valid hospital phone is required"),
   address: z.string().trim().min(5).max(500),
   city: z.string().trim().min(2).max(100),
   state: z.string().trim().min(2).max(100).default("Madhya Pradesh"),
@@ -204,4 +204,20 @@ export const updateProfileSchema = z.object({
     .max(128, "Password is too long")
     .optional()
     .or(z.literal("")),
+});
+export const assignHospitalOperatorSchema = z.object({
+  operatorName: z
+    .string()
+    .trim()
+    .min(2, "Operator name must be at least 2 characters")
+    .max(120),
+  operatorEmail: z
+    .string()
+    .trim()
+    .email("Valid operator email is required")
+    .toLowerCase(),
+  operatorPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128),
 });

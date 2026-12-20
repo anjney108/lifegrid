@@ -134,7 +134,14 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
     }
 
     const { lat, lng } = effectiveCoords;
-
+if (
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(phone.trim())
+    ) {
+      setError(
+        "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210)."
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/emergency", {
@@ -356,6 +363,7 @@ export function EmergencyClient({ bedTypes }: EmergencyClientProps) {
                   autoComplete="tel"
                   name="emergency_contact_phone"
                   required
+                  maxLength={16}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98765 43210"

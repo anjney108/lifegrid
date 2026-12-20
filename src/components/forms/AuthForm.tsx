@@ -65,6 +65,18 @@ export function AuthForm({ mode, googleEnabled = false }: AuthFormProps) {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+
+    if (
+      isRegister &&
+      phone.trim() &&
+      !/^(?:\+[1-9]\d{0,2}[\s-]?)?\d{5}[\s-]?\d{5}$/.test(phone.trim())
+    ) {
+      setError(
+        "Enter a valid 10-digit phone number (optional country code, e.g. +91 98765 43210)."
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -237,8 +249,9 @@ export function AuthForm({ mode, googleEnabled = false }: AuthFormProps) {
               <input
                 id="auth-phone"
                 type="tel"
+                maxLength={16}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setPhone(e.target.value.replace(/[^\d+\s-]/g, ""))}
                 placeholder="+91 98765 43210"
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-purple-600 focus:outline-none"
               />
